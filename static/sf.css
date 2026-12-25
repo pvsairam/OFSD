@@ -232,3 +232,4 @@ pre.sf-out{margin:0;padding:12px 16px;font-family:var(--sf-mono);font-size:13px;
 .sf-modal .b-null{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px;color:var(--sf-fg);cursor:pointer;padding:0 4px}
 .sf-modal .b-null input{width:16px;height:16px;margin:0;cursor:pointer}
 .sf-modal .sf-field input:disabled{opacity:.45;cursor:not-allowed}
+.sf-modal #b-err{padding:0;font-family:inherit;font-size:13px;white-space:normal}

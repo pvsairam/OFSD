@@ -437,18 +437,20 @@
     var type = t === 'date' ? 'date' : t === 'datetime' ? 'datetime-local' : 'text';
     return '<input data-b="' + esc(n) + '" type="' + type + '"' + (t === 'number' ? ' inputmode="decimal"' : '') + ' value="' + esc(bindValueFor(t, val)) + '">';
   }
+  function isDateType(t) { return t === 'date' || t === 'datetime'; }
   function askBinds(sql) {
     var names = findBinds(sql); if (!names.length) return Promise.resolve(sql);
     S.bindTypes = S.bindTypes || jget('sf.bindtypes', {});
     S.bindNulls = S.bindNulls || jget('sf.bindnulls', {});
+    S.dateMem = S.dateMem || {};   // dates picked in this page session only: never saved, so an old date never shows up later
     var TYPES = [['text', 'Text'], ['number', 'Number'], ['date', 'Date'], ['datetime', 'Date and time']];
     return new Promise(function (res, rej) {
       var h = '<h2>Enter Binds</h2><div class="bd">' + names.map(function (n) {
         var t = S.bindTypes[n] || guessBindType(sql, n);
-        return '<div class="full"><label>:' + esc(n) + '</label><div class="sf-row"><div class="sf-field" data-w="' + esc(n) + '">' + bindInputHtml(n, t, S.binds[n]) + '</div>' +
+        return '<div class="full"><label>:' + esc(n) + '</label><div class="sf-row"><div class="sf-field" data-w="' + esc(n) + '">' + bindInputHtml(n, t, isDateType(t) ? (S.dateMem[n] || '') : S.binds[n]) + '</div>' +
           '<label class="b-null"><input type="checkbox" data-n="' + esc(n) + '"' + (S.bindNulls[n] ? ' checked' : '') + '> Is null</label>' +
           '<div class="sf-field" style="max-width:150px;flex:none"><select data-t="' + esc(n) + '">' + TYPES.map(function (o) { return '<option value="' + o[0] + '"' + (t === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + I.caret + '</div></div></div>';
-      }).join('') + '<div class="full hint">Pick a date from the calendar. Tick Is null to send NULL. Number and Text are typed in. Values are sent as text unless you choose Number, Date or Date and time.</div></div><div class="ft"><button class="sf-btn" id="b-c">Cancel</button><button class="sf-btn pri" id="b-ok">Apply</button></div>';
+      }).join('') + '<div class="full hint">Pick a date from the calendar. Tick Is null to send NULL. Number and Text are typed in. Values are sent as text unless you choose Number, Date or Date and time.</div><div class="full sf-err" id="b-err" style="display:none"></div></div><div class="ft"><button class="sf-btn" id="b-c">Cancel</button><button class="sf-btn pri" id="b-ok">Apply</button></div>';
       var bg = modal(h, function (bg) {
         function sync(n) { var c = $('[data-n="' + n + '"]', bg), i = $('[data-b="' + n + '"]', bg); if (i && c) i.disabled = c.checked; }
         names.forEach(sync);
@@ -456,7 +458,8 @@
         $$('[data-t]', bg).forEach(function (sel) {
           sel.addEventListener('change', function () {
             var n = sel.dataset.t, old = $('[data-b="' + n + '"]', bg), w = $('[data-w="' + n + '"]', bg);
-            w.innerHTML = bindInputHtml(n, sel.value, old ? old.value : ''); sync(n);
+            var pv = old ? old.value : '', nv = sel.value, dateLike = /^\d{4}-\d{2}-\d{2}/.test(pv);
+            w.innerHTML = bindInputHtml(n, nv, isDateType(nv) ? (dateLike ? pv : '') : (nv === 'number' && dateLike ? '' : pv)); sync(n);
           });
         });
         bg.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') $('#b-ok').click(); });
@@ -464,11 +467,20 @@
       });
       $('#b-c').onclick = function () { bg.remove(); rej('cancel'); };
       $('#b-ok').onclick = function () {
-        var v = {};
+        var v = {}, bad = '';
         $$('[data-b]', bg).forEach(function (i) {
-          var n = i.dataset.b, t = $('[data-t="' + n + '"]', bg).value, isNull = $('[data-n="' + n + '"]', bg).checked;
+          var n = i.dataset.b, t = $('[data-t="' + n + '"]', bg).value, isNull = $('[data-n="' + n + '"]', bg).checked, val = i.value.trim();
+          if (!bad && !isNull) {
+            if (isDateType(t) && !val) bad = 'Pick a date for :' + n + ', or tick Is null.';
+            else if (t === 'number' && !/^-?\d+(\.\d+)?$/.test(val) && !/^null$/i.test(val)) bad = ':' + n + ' is set to Number, but "' + val + '" is not a number. Type digits only, for example 1500.50.';
+          }
           v[n] = { v: isNull ? '' : i.value, t: t };
-          S.binds[n] = i.value; S.bindTypes[n] = t; S.bindNulls[n] = isNull;
+        });
+        if (bad) { var e = $('#b-err', bg); e.textContent = bad; e.style.display = 'block'; return; }
+        $$('[data-b]', bg).forEach(function (i) {
+          var n = i.dataset.b, t = $('[data-t="' + n + '"]', bg).value;
+          if (isDateType(t)) { S.dateMem[n] = i.value; delete S.binds[n]; } else { S.binds[n] = i.value; delete S.dateMem[n]; }
+          S.bindTypes[n] = t; S.bindNulls[n] = $('[data-n="' + n + '"]', bg).checked;
         });
         jset('sf.binds', S.binds); jset('sf.bindtypes', S.bindTypes); jset('sf.bindnulls', S.bindNulls); bg.remove(); res(applyBinds(sql, v));
       };
