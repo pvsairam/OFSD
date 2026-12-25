@@ -80,11 +80,19 @@ It is safe to run this script again later. It will not delete your data.
 ## Step 4. Import the app
 
 1. Go to **App Builder**, then click **Import**.
-2. Choose the file `2-app.sql` and click **Next**.
-3. Leave the file type as **Database Application, Page or Component Export**, click **Next**.
-4. On the install page set **Build Status** to **Run and Build Application**. Set **Install As Application** to **Auto Assign New Application ID**. If it asks for a parsing schema, pick the one schema in the list. Click **Install Application**.
-5. When it says the application was imported, click **Run Application**.
-6. Sign in with the same APEX email and password you use for the workspace.
+2. Click the box and choose the file `2-app.sql`. Leave the file type as **Application, Page or Component Export**. Click **Next**.
+
+   ![Choosing the file](docs/images/08a-import-file.png)
+
+3. The next page shows details about the app. The defaults are right: your schema is already picked, **Build Status** is **Run and Build Application**, and **Auto Assign New Application ID** is ticked. Click **Import Application**.
+
+   ![Import options](docs/images/08b-import-options.png)
+
+4. After a few seconds you see **Application Imported**. Click **Run Application**.
+
+   ![Application imported](docs/images/08c-import-done.png)
+
+5. Sign in with the same APEX email and password you use for the workspace.
 
 ## Step 5. Add your Fusion pod
 
