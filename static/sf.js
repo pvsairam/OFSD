@@ -192,7 +192,11 @@
     while ((m = re.exec(s))) if (out.indexOf(m[2]) < 0) out.push(m[2]);
     return out;
   }
-  function guessBindType(sql, name) { return new RegExp('(?:\\b(?:first|next|offset|limit)\\s+|rownum\\s*[<>=]+\\s*):' + name + '\\b', 'i').test(sql) ? 'number' : 'text'; }
+  function guessBindType(sql, name) {
+    if (new RegExp('(?:\\b(?:first|next|offset|limit)\\s+|rownum\\s*[<>=]+\\s*):' + name + '\\b', 'i').test(sql)) return 'number';
+    if (/(^|_)(date|dt|dttm|datetime)(_|$)/i.test(name)) return 'date';
+    return 'text';
+  }
   function applyBinds(sql, vals) {
     return sql.replace(/('(?:[^']|'')*')|(--[^\n]*)|(\/\*[\s\S]*?\*\/)|(^|[^:\w]):([A-Za-z_]\w*)/g, function (m, s1, s2, s3, pre, name) {
       if (!name) return m;
@@ -200,7 +204,7 @@
       var v = String(x.v), t = x.t;
       if (v === '' || /^null$/i.test(v)) return pre + 'NULL';
       if (t === 'number' && /^-?\d+(\.\d+)?$/.test(v)) return pre + v;
-      if (t === 'date') {
+      if (t === 'date' || t === 'datetime') {
         if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return pre + "TO_DATE('" + v + "','YYYY-MM-DD')";
         if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(v)) { var w = v.replace('T', ' '); if (w.length === 16) w += ':00'; return pre + "TO_DATE('" + w + "','YYYY-MM-DD HH24:MI:SS')"; }
       }
@@ -423,21 +427,50 @@
 
   /* ------------------------------------------------------------ running SQL */
   function requireConn() { if (!S.conn) { toast('Select or create a connection first'); openConnections(); return false; } return true; }
+  function bindValueFor(t, val) {
+    val = String(val == null ? '' : val);
+    if (t === 'date') return /^\d{4}-\d{2}-\d{2}/.test(val) ? val.slice(0, 10) : '';
+    if (t === 'datetime') { if (!/^\d{4}-\d{2}-\d{2}/.test(val)) return ''; var w = val.replace(' ', 'T'); return w.length === 10 ? w + 'T00:00' : w.slice(0, 16); }
+    return val;
+  }
+  function bindInputHtml(n, t, val) {
+    var type = t === 'date' ? 'date' : t === 'datetime' ? 'datetime-local' : 'text';
+    return '<input data-b="' + esc(n) + '" type="' + type + '"' + (t === 'number' ? ' inputmode="decimal"' : '') + ' value="' + esc(bindValueFor(t, val)) + '">';
+  }
   function askBinds(sql) {
     var names = findBinds(sql); if (!names.length) return Promise.resolve(sql);
     S.bindTypes = S.bindTypes || jget('sf.bindtypes', {});
+    S.bindNulls = S.bindNulls || jget('sf.bindnulls', {});
+    var TYPES = [['text', 'Text'], ['number', 'Number'], ['date', 'Date'], ['datetime', 'Date and time']];
     return new Promise(function (res, rej) {
       var h = '<h2>Enter Binds</h2><div class="bd">' + names.map(function (n) {
         var t = S.bindTypes[n] || guessBindType(sql, n);
-        return '<div class="full"><label>:' + esc(n) + '</label><div class="sf-row"><div class="sf-field"><input data-b="' + esc(n) + '" value="' + esc(S.binds[n] || '') + '"></div>' +
-          '<div class="sf-field" style="max-width:130px;flex:none"><select data-t="' + esc(n) + '"><option value="text"' + (t === 'text' ? ' selected' : '') + '>Text</option><option value="number"' + (t === 'number' ? ' selected' : '') + '>Number</option><option value="date"' + (t === 'date' ? ' selected' : '') + '>Date</option></select>' + I.caret + '</div></div></div>';
-      }).join('') + '<div class="full hint">Values are sent as text unless you choose Number or Date. Type NULL for null. Dates look like 2026-12-31 or 2026-12-31 10:30:00.</div></div><div class="ft"><button class="sf-btn" id="b-c">Cancel</button><button class="sf-btn pri" id="b-ok">Apply</button></div>';
-      var bg = modal(h, function (bg) { var f = $('input', bg); f && f.focus(); $$('input', bg).forEach(function (i) { i.addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#b-ok').click(); }); }); });
+        return '<div class="full"><label>:' + esc(n) + '</label><div class="sf-row"><div class="sf-field" data-w="' + esc(n) + '">' + bindInputHtml(n, t, S.binds[n]) + '</div>' +
+          '<label class="b-null"><input type="checkbox" data-n="' + esc(n) + '"' + (S.bindNulls[n] ? ' checked' : '') + '> Is null</label>' +
+          '<div class="sf-field" style="max-width:150px;flex:none"><select data-t="' + esc(n) + '">' + TYPES.map(function (o) { return '<option value="' + o[0] + '"' + (t === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + I.caret + '</div></div></div>';
+      }).join('') + '<div class="full hint">Pick a date from the calendar. Tick Is null to send NULL. Number and Text are typed in. Values are sent as text unless you choose Number, Date or Date and time.</div></div><div class="ft"><button class="sf-btn" id="b-c">Cancel</button><button class="sf-btn pri" id="b-ok">Apply</button></div>';
+      var bg = modal(h, function (bg) {
+        function sync(n) { var c = $('[data-n="' + n + '"]', bg), i = $('[data-b="' + n + '"]', bg); if (i && c) i.disabled = c.checked; }
+        names.forEach(sync);
+        $$('[data-n]', bg).forEach(function (c) { c.addEventListener('change', function () { sync(c.dataset.n); }); });
+        $$('[data-t]', bg).forEach(function (sel) {
+          sel.addEventListener('change', function () {
+            var n = sel.dataset.t, old = $('[data-b="' + n + '"]', bg), w = $('[data-w="' + n + '"]', bg);
+            w.innerHTML = bindInputHtml(n, sel.value, old ? old.value : ''); sync(n);
+          });
+        });
+        bg.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') $('#b-ok').click(); });
+        var f = $('[data-b]:not(:disabled)', bg); f && f.focus();
+      });
       $('#b-c').onclick = function () { bg.remove(); rej('cancel'); };
       $('#b-ok').onclick = function () {
         var v = {};
-        $$('[data-b]', bg).forEach(function (i) { var n = i.dataset.b, t = $('[data-t="' + n + '"]', bg).value; v[n] = { v: i.value, t: t }; S.binds[n] = i.value; S.bindTypes[n] = t; });
-        jset('sf.binds', S.binds); jset('sf.bindtypes', S.bindTypes); bg.remove(); res(applyBinds(sql, v));
+        $$('[data-b]', bg).forEach(function (i) {
+          var n = i.dataset.b, t = $('[data-t="' + n + '"]', bg).value, isNull = $('[data-n="' + n + '"]', bg).checked;
+          v[n] = { v: isNull ? '' : i.value, t: t };
+          S.binds[n] = i.value; S.bindTypes[n] = t; S.bindNulls[n] = isNull;
+        });
+        jset('sf.binds', S.binds); jset('sf.bindtypes', S.bindTypes); jset('sf.bindnulls', S.bindNulls); bg.remove(); res(applyBinds(sql, v));
       };
     });
   }

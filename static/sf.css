@@ -225,3 +225,10 @@ pre.sf-out{margin:0;padding:12px 16px;font-family:var(--sf-mono);font-size:13px;
 .c-adv{border:1px solid var(--sf-line);border-radius:8px;padding:8px 12px;margin-top:4px}
 .c-adv summary{cursor:pointer;color:var(--sf-muted);font-size:13px}
 .c-adv[open] summary{margin-bottom:8px}
+/* bind dialog: calendar fields and the Is null box */
+.sf-modal input[type=date],.sf-modal input[type=datetime-local]{color:var(--sf-fg);font:inherit}
+.sf-dark .sf-modal input[type=date],.sf-dark .sf-modal input[type=datetime-local]{color-scheme:dark}
+.sf-modal input[type=date]::-webkit-calendar-picker-indicator,.sf-modal input[type=datetime-local]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.75}
+.sf-modal .b-null{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px;color:var(--sf-fg);cursor:pointer;padding:0 4px}
+.sf-modal .b-null input{width:16px;height:16px;margin:0;cursor:pointer}
+.sf-modal .sf-field input:disabled{opacity:.45;cursor:not-allowed}
