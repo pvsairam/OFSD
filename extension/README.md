@@ -28,15 +28,15 @@ You should now see **Fusion SQL Developer sign-in helper** in the list. Do not d
 
 1. In Fusion SQL Developer, create a connection and choose **SSO**.
 2. Click **Check connection**.
-3. Your pod opens in a new tab. Sign in the way you normally do, with SSO and MFA.
-4. The helper notices you are signed in, asks the pod for a short-lived token, and sends you back to the app. The extra tab closes.
+3. A sign-in window opens with your pod's own sign-in page. Sign in the way you normally do, with a username and password, or SSO and MFA.
+4. The helper notices you are signed in, asks the pod for a short-lived token, and sends you back to the app. The window closes and your connection is ready.
 
-The first time, a small box appears on the pod page asking you to allow the app. Choose **Always allow this app** if you trust it. After that it is automatic. When the token runs out (about an hour, your pod decides), the app opens the pod again. If your single sign-on session is still alive, it finishes without asking you for anything, and your query runs again by itself.
+The first time, a small box appears on the pod page asking you to allow the app. Choose **Always allow this app** if you trust it. After that it is automatic. When the token runs out (about an hour, your pod decides), the app opens the sign-in window again. If your single sign-on session is still alive, it finishes without asking you for anything, and your query runs again by itself.
 
 ## What it can and cannot do
 
 - It only works on pages under `oraclecloud.com`, which is where Fusion pods live. If your pod has a company web address instead, use the bookmark method that is described in the app (under **No helper?**).
-- It does nothing on a pod tab unless the app opened that tab for a sign-in.
+- It does nothing on a pod page unless the app opened that window for a sign-in.
 - It never sees your password. It only sees the pod's own answer to the token request.
 - It sends the token to the app address you allowed, and nowhere else.
 - The first time for each app address it asks you to allow it. This stops a stranger's web link from collecting a token for your pod.
@@ -47,6 +47,6 @@ Go back to `chrome://extensions` (or `edge://extensions`) and click **Remove** o
 
 ## If something does not work
 
-- The pod tab stays open and nothing happens: the helper is probably not added, or the pod is not under `oraclecloud.com`. Check the list on the extensions page, or use the bookmark method.
+- The sign-in window stays open after you sign in and nothing happens: the helper is probably not added, or the pod is not under `oraclecloud.com`. Check the list on the extensions page, or use the bookmark method.
 - The small box does not appear: reload the pod tab once. Then click **Check connection** again.
 - Your pod says it is not allowed: your Fusion admin may block bearer tokens on BI Publisher. See the troubleshooting part of the main README.

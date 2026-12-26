@@ -177,11 +177,11 @@ If your company signs you in to Fusion with single sign-on, MFA or a company log
 
 **Every time you need to sign in (about once an hour):**
 
-1. Click **Check connection**. Your pod opens in a new tab.
-2. Sign in the way you normally do.
-3. The helper does the rest, and the extra tab closes.
+1. Click **Check connection**. A sign-in window opens, like the Fusion sign-in page you know.
+2. Type your username and password there, or sign in the way your company does.
+3. The helper does the rest. The window closes, and your connection is ready.
 
-When the sign-in runs out while you work, the app opens your pod again by itself. If your single sign-on session is still alive it finishes without asking for anything, and the query you were running runs again. The status dot next to the connection turns orange while you are signed out.
+When the sign-in runs out while you work, the app opens the sign-in window again by itself. If your single sign-on session is still alive it finishes without asking for anything, and the query you were running runs again. The status dot next to the connection turns orange while you are signed out.
 
 **No helper?** Under **No helper? Use a bookmark or paste a token instead** in the connection form there is a **Fusion token** button. Drag it to your bookmarks bar once. Each time you sign in, open your pod, sign in, and click that bookmark on the pod page. You can also paste the code it copies into the box in the form.
 

@@ -875,12 +875,11 @@
       '<div class="c-oauth full">' + f('sc', 'Scope', cur.scope, 'urn:opc:resource:fa:instanceid=XXXXurn:opc:resource:consumer::all offline_access') + '</div>' +
       '<div class="c-oauth full hint">Register this <b>Redirect URI</b> in your Fusion identity domain confidential app: <code>' + esc(S.redirectUri || '(set in SF_CONFIG)') + '</code></div>' +
       '<div class="c-sso full sso-box">' +
-      '<div class="sso-s"><b>1</b><div><b>One time:</b> add the small sign-in helper to Chrome or Edge. It takes about a minute. <a href="https://github.com/pvsairam/OFSD/tree/main/extension" target="_blank" rel="noopener">How to add it</a></div></div>' +
-      '<div class="sso-s"><b>2</b><div>Click <b>Check connection</b>. Your pod opens in a new tab. Sign in the way you normally do (SSO, MFA, anything). The helper does the rest and the tab closes. <span class="sso-state" id="c-sso-state"></span></div></div>' +
+      '<div class="sso-one">Click <b>Check connection</b>. A sign-in window opens. Sign in there the way you normally do, and you are connected. This needs the small Chrome and Edge helper, added once. <a href="https://github.com/pvsairam/OFSD/tree/main/extension" target="_blank" rel="noopener">How to add it</a> <span class="sso-state" id="c-sso-state"></span></div>' +
       '<details class="sso-more"><summary>No helper? Use a bookmark or paste a token instead</summary>' +
       '<div class="sso-fb">1. <button class="sf-btn sm" id="c-sso-open" type="button">Open my pod</button> and sign in.<br>' +
       '2. On the pod page, click the <b>Fusion token</b> bookmark. First time only: drag this button to your bookmarks bar <a class="sf-btn sm sso-bm" id="c-sso-bm" href="#" title="Drag me to your bookmarks bar">Fusion token</a> or <button class="sf-btn sm" id="c-sso-copy" type="button">copy the bookmark code</button>.<br>' +
-      '3. A tab opens here and signs you in. Or paste the code the bookmark copied here:</div>' +
+      '3. A window opens here and signs you in. Or paste the code the bookmark copied here:</div>' +
       '<div class="sf-field" style="height:auto;padding:6px 10px"><textarea id="c-sso-tok" rows="3" spellcheck="false" placeholder="Starts with sf1:"></textarea></div><button class="sf-btn sm" id="c-sso-use" type="button" style="margin-top:8px">Use this token</button></details></div>' +
       '<details class="full c-adv"' + ((cur.folderPath || cur.sessionSetup) ? ' open' : '') + '><summary>Advanced (most people can skip this)</summary>' +
       '<label>Folder for the two helper files. Leave empty to use /~YOUR_USERNAME/FusionSQL. Fill it in only if you cannot write there.</label><div class="sf-field"><input id="c-fp" value="' + esc(cur.folderPath || '') + '" placeholder="/~YOUR_USERNAME/FusionSQL  or  /Custom/FusionSQL"></div>' +
@@ -908,7 +907,7 @@
       $('#c-test').onclick = function () {
         var keepId = S.conn && S.conn.id, win = null, sso = $('#c-auth').value === 'SSO';
         /* open the sign-in tab right now, while the click still counts, and point it at the pod afterwards */
-        if (sso) { try { win = window.open('about:blank', '_blank'); } catch (e) { } }
+        if (sso) win = preOpenSignIn();
         say('Checking your setup...');
         function show(r) {
           var m = $('#c-msg'); m.style.whiteSpace = 'pre-wrap'; m.style.color = r.ok ? 'var(--sf-ok)' : 'var(--sf-err)';
@@ -918,11 +917,11 @@
         function waitForSignIn(c) {
           return new Promise(function (resolve, reject) {
             var t0 = Date.now(), url = podSignInUrl(c.podUrl);
-            var opened = !!(win && !win.closed);
-            if (opened) win.location.href = url; else { try { opened = !!window.open(url, '_blank'); } catch (e) { opened = false; } }
-            say(opened ? 'Your pod is open in a new tab. Sign in there. This page carries on by itself when you are done.' : 'Your browser blocked the new tab. Click Open my pod below and sign in. This page carries on by itself when you are done.', !opened);
+            var opened = !!openSignIn(url, win), hinted = false;
+            say(opened ? 'The sign-in window is open. Sign in there. This page carries on by itself when you are done.' : 'Your browser blocked the sign-in window. Allow pop-ups for this page, or click Open my pod under No helper, and try again.', !opened);
             var poll = setInterval(function () {
               if (!document.body.contains(bg)) { clearInterval(poll); return reject(0); }
+              if (!hinted && Date.now() - t0 > 25000) { hinted = true; say('Still waiting. If nothing happens after you sign in, the helper may not be added yet. Use the How to add it link above, or the bookmark under No helper.'); }
               if (Date.now() - t0 > 10 * 60 * 1000) { clearInterval(poll); say('Stopped waiting for the sign-in. Click Check connection to try again.', true); return reject(0); }
               refreshConns().then(function () { var n = S.conns.filter(function (x) { return x.id === id; })[0]; if (n && n.signedIn) { clearInterval(poll); resolve(n); } });
             }, 2500);
@@ -944,7 +943,11 @@
               if (!h.ok) return { ok: false, error: h.error || 'The helper install failed' };
               return loadConns().then(function () { S.conn = S.conns.filter(function (x) { return x.id === id; })[0]; return probe(); });
             });
-          }).then(function (r) { S.conn = S.conns.filter(function (x) { return x.id === keepId; })[0] || S.conns[0] || null; show(r); });
+          }).then(function (r) {
+            S.conn = S.conns.filter(function (x) { return x.id === keepId; })[0] || S.conns[0] || null; show(r);
+            /* SSO: signed in and working, so the connection is ready. Select it and close the form. */
+            if (r.ok && sso) { selectConn(id); setTimeout(function () { if (document.body.contains(bg)) bg.remove(); toast('Connected to ' + (S.conn && S.conn.name)); }, 1300); }
+          });
         }).catch(fail);
       };
       /* browser sign-in (SSO): the bookmark reads a short-lived token on the pod page, a tab opens here and saves it */
@@ -952,7 +955,7 @@
       function ssoState() { var c = S.conns.filter(function (x) { return x.id === id; })[0], el = $('#c-sso-state'); if (!el) return; if (!c || !c.signedIn) { el.textContent = 'Not signed in yet.'; el.className = 'sso-state'; } else { el.textContent = '\u2714 Signed in as ' + (c.username || 'your Fusion user') + '. Good for about ' + Math.max(1, Math.round((c.expiresIn || 0) / 60)) + ' minutes.'; el.className = 'sso-state ok'; } }
       ssoState();
       var poll = setInterval(function () { if (!document.body.contains(bg)) return clearInterval(poll); if (id && $('#c-auth').value === 'SSO') refreshConns().then(ssoState); }, 4000);
-      $('#c-sso-open').onclick = function () { save().then(function () { window.open(podSignInUrl(payload().podUrl), '_blank'); say('Sign in on the pod tab. Then click the Fusion token bookmark there.'); }).catch(fail); };
+      $('#c-sso-open').onclick = function () { save().then(function () { openSignIn(podSignInUrl(payload().podUrl)); say('Sign in on the pod tab. Then click the Fusion token bookmark there.'); }).catch(fail); };
       $('#c-sso-copy').onclick = function () { copyText(ssoBookmarklet()); toast('Bookmark code copied. Make a new bookmark and paste it as the address (URL).'); };
       $('#c-sso-use').onclick = function () { save().then(function () { return ssoUseCode($('#c-sso-tok').value, id); }).then(function () { say('Signed in.'); return refreshConns(); }).then(ssoState).catch(fail); };
       $('#c-sign').onclick = function () { save().then(function () { persist(); return api('oauth_url', { conn: id }); }).then(function (r) { if (!r.ok) return say(r.error, true); if (DEMO) return say('Demo mode: would redirect to Fusion sign-in'); LS.setItem('sf.conn', id); location.href = r.url; }).catch(fail); };
@@ -978,6 +981,10 @@
     return 'javascript:' + js;
   }
   /* the pod address with the app's own address after #fsd=. The helper extension reads it and later sends the token back there */
+  /* the sign-in opens in its own window, not a tab */
+  function signInFeatures() { var w = 1000, h = 780; return 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.max(0, Math.round((screen.width - w) / 2)) + ',top=' + Math.max(0, Math.round((screen.height - h) / 3)); }
+  function preOpenSignIn() { try { return window.open('about:blank', 'fsd-signin', signInFeatures()); } catch (e) { return null; } }
+  function openSignIn(url, w) { if (w && !w.closed) { w.location.href = url; return w; } try { return window.open(url, 'fsd-signin', signInFeatures()); } catch (e) { return null; } }
   function podSignInUrl(podUrl) { return String(podUrl).replace(/\/+$/, '') + '/#fsd=' + encodeURIComponent(location.origin + location.pathname); }
   function b64uDecode(t) { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return decodeURIComponent(escape(atob(t))); }
   function jwtClaims(t) { try { return JSON.parse(b64uDecode(String(t).split('.')[1])); } catch (e) { return {}; } }
@@ -1015,7 +1022,7 @@
     var d; try { d = JSON.parse(b64uDecode(m[1])); } catch (e) { ssoFail('The sign-in code could not be read. Click the bookmark again.'); return true; }
     ssoSaveToken(d).then(function (c) {
       toast('Signed in to Fusion');
-      return refreshConns().then(function () { selectConn(c.id); toast('Signed in to Fusion. You can close this tab.'); setTimeout(function () { try { window.close(); } catch (e) { } }, 1200); });
+      return refreshConns().then(function () { selectConn(c.id); toast('Signed in to Fusion.'); setTimeout(function () { try { window.close(); } catch (e) { } }, 1200); });
     }).catch(function (e) { ssoFail(e.message); });
     return true;
   }
@@ -1026,15 +1033,15 @@
   function offerSso() {
     return new Promise(function (resolve) {
       var c = S.conn; if (!c) return resolve(false);
-      var bg = modal('<h2>Signing in to Fusion again</h2><div class="bd"><div class="full">Your sign-in for <b>' + esc(c.name) + '</b> has run out. Your pod is opening in a new tab. Sign in there if it asks. This box closes by itself and your query runs again.</div>' +
-        '<div class="full hint">Tab did not open? Click Open my pod. No helper installed? Click the <b>Fusion token</b> bookmark on the pod page.</div></div>' +
+      var bg = modal('<h2>Signing in to Fusion again</h2><div class="bd"><div class="full">Your sign-in for <b>' + esc(c.name) + '</b> has run out. A sign-in window is opening. Sign in there if it asks. This box closes by itself and your query runs again.</div>' +
+        '<div class="full hint">Window did not open? Click Open my pod. No helper installed? Click the <b>Fusion token</b> bookmark on the pod page.</div></div>' +
         '<div class="ft"><button class="sf-btn" id="s-no">Cancel</button><button class="sf-btn" id="s-set">Sign-in help</button><button class="sf-btn pri" id="s-open">Open my pod</button></div>');
       var url = podSignInUrl(c.podUrl), done = false, t0 = Date.now(), poll;
-      try { window.open(url, '_blank'); } catch (e) { }
+      openSignIn(url);
       function finish(v) { if (done) return; done = true; clearInterval(poll); bg.remove(); resolve(v); }
       $('#s-no').onclick = function () { finish(false); };
       $('#s-set').onclick = function () { finish(false); openConnections(c.id); };
-      $('#s-open').onclick = function () { window.open(url, '_blank'); };
+      $('#s-open').onclick = function () { openSignIn(url); };
       poll = setInterval(function () {
         if (!document.body.contains(bg) || Date.now() - t0 > 10 * 60 * 1000) return finish(false);
         refreshConns().then(function () { var n = S.conns.filter(function (x) { return x.id === c.id; })[0]; if (n && n.signedIn) { toast('Signed in to Fusion. Running your query again.'); finish(true); } });
