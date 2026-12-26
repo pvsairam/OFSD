@@ -861,7 +861,7 @@
   function selectConn(id) { S.conn = S.conns.filter(function (c) { return c.id === +id; })[0] || null; if (S.conn) LS.setItem('sf.conn', S.conn.id); loadColsCache(); updateChip(); setStatus(); if (S.navTab === 'nav') { fillConnSelect(); loadTables(); } }
   function openConnections(editId) {
     var cur = editId === -1 ? {} : (S.conns.filter(function (c) { return c.id === editId; })[0] || S.conn || {});
-    var f = function (id, label, v, ph, type, cls) { return '<div class="' + (cls || '') + '"><label>' + label + '</label><div class="sf-field"><input id="c-' + id + '" type="' + (type || 'text') + '" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '" autocomplete="off"></div></div>'; };
+    var f = function (id, label, v, ph, type, cls) { return '<div class="' + (cls || '') + '"><label>' + label + '</label><div class="sf-field"><input id="c-' + id + '" type="' + (type || 'text') + '" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '" autocomplete="' + (type === 'password' ? 'new-password' : 'off') + '"></div></div>'; };
     var h = '<h2>' + (cur.id ? 'Edit connection' : 'Create connection') + '</h2><div class="bd">' +
       f('name', 'Connection name', cur.name, 'My Fusion pod') + f('pod', 'Fusion pod URL (https, no slash at the end)', cur.podUrl, 'https://abcd.fa.us2.oraclecloud.com') +
       '<div class="full"><label>Authentication method</label><input type="hidden" id="c-auth" value="BASIC"><div class="c-radios">' +
@@ -892,7 +892,11 @@
       setAuth(cur.authType || 'BASIC');
       function say(t, bad) { var m = $('#c-msg'); m.style.whiteSpace = 'pre-wrap'; m.style.color = bad ? 'var(--sf-err)' : 'var(--sf-ok)'; m.textContent = t; }
       function fail(e) { if (e && e.message) say(e.message, true); else if (typeof e === 'string' && e) say(e, true); }
-      function payload() { var g = function (k) { return $('#c-' + k).value.trim(); }; return { conn: id, name: g('name'), podUrl: g('pod'), authType: $('#c-auth').value, mode: 'HELPER', folderPath: g('fp'), sessionSetup: ($('#c-ss').value || '').trim(), username: g('user'), password: $('#c-pw').value, clientId: g('cid'), clientSecret: $('#c-csec').value, authzUrl: g('az'), tokenUrl: g('tk'), scope: g('sc') }; }
+      function payload() {
+        var g = function (k) { return $('#c-' + k).value.trim(); }, v = $('#c-auth').value, cc = S.conns.filter(function (x) { return x.id === id; })[0] || {};
+        /* SSO: the user name comes from the sign-in token, so keep what is saved. Password and client secret only when they are used. */
+        return { conn: id, name: g('name'), podUrl: g('pod'), authType: v, mode: 'HELPER', folderPath: g('fp'), sessionSetup: ($('#c-ss').value || '').trim(), username: v === 'SSO' ? (cc.username || '') : g('user'), password: v === 'BASIC' ? $('#c-pw').value : '', clientId: g('cid'), clientSecret: v === 'OAUTH' ? $('#c-csec').value : '', authzUrl: g('az'), tokenUrl: g('tk'), scope: g('sc') };
+      }
       function save() { var p = payload(); if (!p.name || !/^https:\/\//.test(p.podUrl)) { say('Name and an https:// pod URL are required', true); return Promise.reject(); } return api('conn_save', p).then(function (r) { if (!r.ok) { say(r.error, true); throw 0; } id = r.id; return loadConns(); }); }
       $('#c-idd').oninput = function () { var b = this.value.trim().replace(/\/+$/, ''); $('#c-az').value = b ? b + '/oauth2/v1/authorize' : ''; $('#c-tk').value = b ? b + '/oauth2/v1/token' : ''; };
       $('#c-cancel').onclick = function () { bg.remove(); };
