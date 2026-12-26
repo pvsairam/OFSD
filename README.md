@@ -109,7 +109,7 @@ It is safe to run this script again later. It will not delete your data.
 
    ![The connection form](docs/images/10-connection.jpg)
 
-3. Click **Validate Setup**. It checks your login, puts two small helper files into `My Folders/FusionSQL` in BI Publisher if they are not there yet (about 10 seconds), and runs a tiny test query. You want to see a green tick and **Setup is good**.
+3. Click **Check connection**. It checks your login, puts two small helper files into `My Folders/FusionSQL` in BI Publisher if they are not there yet (about 10 seconds), and runs a tiny test query. You want to see a green tick and **Setup is good**.
 
    ![A good test](docs/images/11-connection-test.jpg)
 
@@ -138,15 +138,15 @@ That is it. You are set up.
 - **Rows box.** It sets how many rows to fetch each time (default 100). Click **Fetch next** to get more.
 - **Where is my work saved?** Your scripts, history, snippets and connections are saved in your own APEX workspace database. A draft of the open tab is also kept in your browser.
 - **Several pods.** Click the connection name and choose **Add connection**.
-- **Session setup (optional).** Under **Advanced** on a connection you can add a few lines that run before every query, for example to pick a business unit with `MO_GLOBAL`. Only `MO_GLOBAL` and `FND_GLOBAL` calls are allowed. After you change it, click **Validate Setup** again.
+- **Session setup (optional).** Under **Advanced** on a connection you can add a few lines that run before every query, for example to pick a business unit with `MO_GLOBAL`. Only `MO_GLOBAL` and `FND_GLOBAL` calls are allowed. After you change it, click **Check connection** again.
 - **Custom folder (optional).** Under **Advanced** you can use a shared folder such as `/Custom/FusionSQL` instead of your own My Folders.
 
 ## Troubleshooting
 
 **"The helper is not installed on this pod yet, or it needs an update."**
-Open the connection and click **Validate Setup**. It installs the helper.
+Open the connection and click **Check connection**. It installs the helper.
 
-**Validate Setup says the helper install failed, or access is denied.**
+**Check connection says the helper install failed, or access is denied.**
 Your Fusion user probably lacks BI Publisher rights. Ask your Fusion admin to give you the **BI Author** role (or `BIAuthor`). Then try again.
 
 **"Invalid username or password" but you can sign in to Fusion in the browser.**
@@ -166,32 +166,34 @@ Your workspace has no schema assigned. Ask your APEX admin to assign one.
 
 ## Company single sign-on (SSO)
 
-If your company signs you in to Fusion with single sign-on, MFA or a company login page, you may not have a Fusion password to type in. Use **Browser sign-in (SSO, beta)** instead. It needs no help from your Fusion admin.
+If your company signs you in to Fusion with single sign-on, MFA or a company login page, you may not have a Fusion password to type in. Choose **SSO** as the authentication method. It needs no help from your Fusion admin.
 
-![Browser sign-in](docs/images/13-sso-dialog.jpg)
+![The SSO connection form](docs/images/13-sso-dialog.jpg)
 
 **Set up (once):**
 
-1. Click the connection name, then **Add connection**. Under **Authentication method** choose **SSO**, fill in the name and pod URL, and click **Create Connection**.
-2. Drag the **Fusion token** button from the dialog to your browser's bookmarks bar. If dragging does not work, click **Copy bookmark code**, make a new bookmark, and paste the code as its address.
+1. Add the small sign-in helper to Chrome or Edge. It takes about a minute. Follow [extension/README.md](extension/README.md).
+2. Click the connection name, then **Add connection**. Under **Authentication method** choose **SSO**, fill in the name and pod URL, and click **Create Connection**.
 
 **Every time you need to sign in (about once an hour):**
 
-1. Click **Open my pod** and sign in the way you normally do.
-2. On the pod page, click the **Fusion token** bookmark.
-3. A tab opens and signs you in. It closes by itself, or you can close it.
+1. Click **Check connection**. Your pod opens in a new tab.
+2. Sign in the way you normally do.
+3. The helper does the rest, and the extra tab closes.
 
-When the sign-in runs out, the status dot next to the connection turns orange and the app tells you to do the steps again.
+When the sign-in runs out while you work, the app opens your pod again by itself. If your single sign-on session is still alive it finishes without asking for anything, and the query you were running runs again. The status dot next to the connection turns orange while you are signed out.
 
-**How it works, in plain words.** The bookmark runs on your own, already signed-in Fusion page. It asks the pod for a short-lived sign-in token, the same way Fusion's own pages do, and passes it to this app. The app stores the token encrypted and uses it to talk to BI Publisher. Your password and your company login details are never seen by this app.
+**No helper?** Under **No helper? Use a bookmark or paste a token instead** in the connection form there is a **Fusion token** button. Drag it to your bookmarks bar once. Each time you sign in, open your pod, sign in, and click that bookmark on the pod page. You can also paste the code it copies into the box in the form.
+
+**How it works, in plain words.** The helper (or the bookmark) runs on your own, already signed-in Fusion page. It asks the pod for a short-lived sign-in token, the same way Fusion's own pages do, and passes it to this app. The app stores the token encrypted and uses it to talk to BI Publisher. Your password and your company login details are never seen by this app.
 
 **This is a beta feature.** It has not been tested on a real SSO pod yet. Things that may differ on your pod:
 
 - BI Publisher has to accept this token. If you see "unauthorized", ask your Fusion admin whether BI Publisher accepts bearer tokens on its SOAP service.
-- A pod can block bookmarks on its pages. If clicking the bookmark does nothing, open the browser console on the pod page (F12, then Console), paste the bookmark code and press Enter. Or use the **paste the token instead** box in the dialog.
+- The helper only works on pods under `oraclecloud.com`. For a company web address, use the bookmark.
 - The token lasts as long as your pod decides.
 
-If you would rather have your Fusion admin register an app once, there is also **OAuth 2.0**. See [docs/OAUTH-ADMIN-REQUEST.md](docs/OAUTH-ADMIN-REQUEST.md) for what to ask, and run `install/optional-oauth.sql` the same way as step 3. This route is untested too.
+If you would rather have your Fusion admin register an app once, there is also **OAuth**. See [docs/OAUTH-ADMIN-REQUEST.md](docs/OAUTH-ADMIN-REQUEST.md) for what to ask, and run `install/optional-oauth.sql` the same way as step 3. This route is untested too.
 
 ## Try it without Fusion
 
@@ -206,6 +208,7 @@ Open `preview/index.html` in a browser. It is a demo with fake data, handy for a
 | `install/optional-oauth.sql` | Optional, for the OAuth experiment |
 | `static/` | The app's JavaScript, CSS and the Fusion table list (already inside `2-app.sql`) |
 | `scripts/build-table-index.py` | Rebuilds the table list in `static/fusion-tables.json` |
+| `extension/` | The sign-in helper for Chrome and Edge (only needed for SSO) |
 | `docs/` | Security notes and the OAuth admin request |
 
 ## Security in short

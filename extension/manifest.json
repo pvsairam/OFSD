@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Fusion SQL Developer sign-in helper",
+  "version": "0.1.0",
+  "description": "Signs the Fusion SQL Developer app in to your Fusion pod after you log in. It only acts on a pod tab that the app opened for you, and it asks before it sends anything.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://*.oraclecloud.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.oraclecloud.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

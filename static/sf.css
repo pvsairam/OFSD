@@ -247,3 +247,6 @@ pre.sf-out{margin:0;padding:12px 16px;font-family:var(--sf-mono);font-size:13px;
 .sf-modal .c-radios label{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--sf-fg);font-size:14px;margin:0}
 .sf-modal .c-radios input{width:16px;height:16px;margin:0;cursor:pointer}
 .sf-modal .c-radios span{color:var(--sf-null);font-size:12px}
+.sf-modal .sso-fb{line-height:1.9;margin:6px 0 10px;font-size:13.5px}
+.sf-modal .sso-s a{color:var(--sf-fg);text-decoration:underline}
+.sf-modal .sso-s a.sso-bm,.sf-modal .sso-fb a.sso-bm{text-decoration:none}
