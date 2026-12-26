@@ -60,6 +60,8 @@ begin
   ddl('alter table sf_connection add (session_setup clob)');         -- optional statements run before every query
   ddl('alter table sf_connection add (helper_sig varchar2(40))');      -- fingerprint of the helper that was installed
   ddl('alter table sf_connection add (helper_ready varchar2(1))');   -- Y once the helper report is known to work
+  ddl('alter table sf_connection add (signin_origin varchar2(300))'); -- the address of this app, written into the sign-in page report
+  ddl('alter table sf_connection add (signin_ready varchar2(1))');    -- Y once the sign-in page report is installed on the pod
   ddl('alter table sf_oauth_state add (code_value varchar2(4000))');
   ddl('alter table sf_oauth_state add (err varchar2(1000))');
   -- the SSO sign-in type was added later: swap the old check for one that allows it (safe to re-run)
@@ -160,6 +162,8 @@ create or replace package body sf_api as
   c_helper_folder constant varchar2(30) := 'FusionSQL';             -- the one folder in the user's My Folders
   c_dm_name       constant varchar2(60) := 'FusionSQL_DataModel.xdm';
   c_rp_name       constant varchar2(60) := 'FusionSQL_Report.xdo';
+  c_si_dm_name    constant varchar2(60) := 'FusionSQL_SignIn_DM.xdm';   -- the sign-in page (SSO only)
+  c_si_rp_name    constant varchar2(60) := 'FusionSQL_SignIn.xdo';
   c_helper_rev    constant varchar2(10) := '1';                     -- raise this when the helper itself changes
   c_png_b64       constant varchar2(1000) := 'iVBORw0KGgoAAAANSUhEUgAAAJYAAABzCAIAAAD16myEAAAAvUlEQVR42u3RMQ0AAAzDsPIn3ZLYM8mBEKd6XixAKIRCiFAIhVAIEQqhEAohQiEUQiFEKIRCKIQIhVAIhRChEAqhECIUQiEUQoRCKIRCiFAIhVAIEQqhEAohQiEUQiFEKIRCKIQIhVAIhRChEAqhECIUQiEUQoRCKIRCiFAIhVAIEQqhEAohQiEUQiFEKIRCKIQIhVAIhRChEAqhECIUQiEUQoRCKIRCiFAIhVAIEQqhEAohQiEUQiFEKIQ6ai55Z6I9Eu3PAAAAAElFTkSuQmCC';
   g_unpaged       boolean := false;   -- set when the paging wrapper had to be skipped
@@ -599,7 +603,8 @@ create or replace package body sf_api as
     l_src varchar2(8000);
   begin
     -- built in PL/SQL first: a function that takes a row cannot be called inside a SQL statement
-    l_src := c_helper_rev || '|' || helper_dir(c) || '|' || to_char(dbms_lob.substr(trim(c.session_setup), 4000, 1));
+    l_src := c_helper_rev || '|' || helper_dir(c) || '|' || to_char(dbms_lob.substr(trim(c.session_setup), 4000, 1))
+          || case when c.auth_type = 'SSO' then '|' || c.signin_origin end;
     select lower(substr(rawtohex(standard_hash(l_src, 'MD5')), 1, 16)) into l_sig from dual;
     return l_sig;
   end;
@@ -870,6 +875,122 @@ END;]]>
   end;
 
   -- Creates the folders and uploads the helper data model and report, then proves that it runs.
+  ------------------------------------------------------------------- sign-in page (SSO)
+  /* A tiny report whose page runs a script on the pod. When the app opens that page in a window, the script reads a token from the pod
+     (the same two calls the Fusion pages use) and hands it to the app window that opened it. The address of the app is written into
+     the page when it is installed, so a token can only be sent there. */
+  function h_si_dm_zip(p_ds in varchar2, p_path in varchar2) return clob is
+    l_z blob;
+  begin
+    apex_zip.add_file(l_z, '_datamodel.xdm', clob_to_blob(q'~<?xml version = '1.0' encoding = 'utf-8'?>
+<dataModel xmlns="http://xmlns.oracle.com/oxp/xmlp" version="2.1" xmlns:xdm="http://xmlns.oracle.com/oxp/xmlp" xmlns:xsd="http://wwww.w3.org/2001/XMLSchema" defaultDataSourceRef="~' || p_ds || q'~">
+   <dataProperties>
+      <property name="include_parameters" value="false"/>
+      <property name="include_null_Element" value="true"/>
+      <property name="include_rowsettag" value="false"/>
+      <property name="exclude_tags_for_lob" value="false"/>
+      <property name="EXCLUDE_LINE_FEED_AND_CARRIAGE_RETURN_FOR_LOB" value="false"/>
+      <property name="xml_tag_case" value="upper"/>
+      <property name="generate_output_format" value="xml"/>
+      <property name="enforce_validation_status" value="true"/>
+      <property name="optimize_query_executions" value="true"/>
+      <property name="enable_xml_chunks" value=""/>
+      <property name="sql_monitor_report_generated" value="false"/>
+   </dataProperties>
+   <dataSets>
+      <dataSet name="GET" type="simple">
+         <sql dataSourceRef="~' || p_ds || q'~" nsQuery="true" sp="true" xmlRowTagName="" bindMultiValueAsCommaSepStr="false">
+            <![CDATA[DECLARE
+TYPE CurType IS REF CURSOR;
+xdo_cursor CurType;
+BEGIN
+  OPEN :xdo_cursor FOR 'select ''x'' as DUMMY from dual';
+END;]]>
+         </sql>
+      </dataSet>
+   </dataSets>
+   <output rootName="DATA_DS" uniqueRowName="false">
+      <nodeList name="GET"/>
+   </output>
+   <eventTriggers/>
+   <lexicals/>
+   <parameters/>
+   <valueSets/>
+   <bursting/>
+   <validations>
+      <validation>N</validation>
+   </validations>
+   <display><layouts><layout name="GET" left="280px" top="317px"/><layout name="DATA_DS" left="0px" top="317px"/></layouts><groupLinks/></display>
+</dataModel>
+~'));
+    apex_zip.add_file(l_z, 'sample.xml', clob_to_blob('<?xml version = ''1.0'' encoding = ''utf-8''?>' || chr(10) || '<ROWSET>' || chr(10) || '<ROW>' || chr(10) || '<DUMMY>x</DUMMY>' || chr(10) || '</ROW>' || chr(10) || '</ROWSET>' || chr(10)));
+    apex_zip.add_file(l_z, '~metadata.meta', clob_to_blob(h_meta('FusionSQL Sign-in Data Model', 'Used by the Fusion SQL Developer app for single sign-on. Safe to delete; the app can install it again.', '1', p_path)));
+    apex_zip.finish(l_z);
+    return b64(l_z);
+  end;
+
+  function h_si_rp_zip(p_dm in varchar2, p_path in varchar2, p_origin in varchar2) return clob is
+    l_z   blob;
+    l_xsl clob;
+    l_rpt clob;
+  begin
+    l_rpt := q'~<?xml version = '1.0' encoding = 'utf-8'?>
+<report xmlns="http://xmlns.oracle.com/oxp/xmlp" xmlns:xsd="http://wwww.w3.org/2001/XMLSchema" version="2.0" dataModel="true" useBipParameters="true" producerName="fin-financialCommon" parameterVOName="" parameterTaskFlow="" customDataControl="" cachePerUser="true" cacheSmartRefresh="false" cacheUserRefresh="false">
+   <dataModel url="~' || xml_esc(p_dm) || q'~"/>
+   <description/>
+   <property name="showControls" value="false"/>
+   <property name="online" value="true"/>
+   <property name="autoRun" value="true"/>
+   <property name="cacheDocument" value="false"/>
+   <property name="asynchronousRun" value="false"/>
+   <parameters paramPerLine="3" style="parameterLocation:in-horizontal;promptLocation:side;"/>
+   <templates default="Default">
+      <template label="Default" url="Default.xsl" type="xsl" outputFormat="html" defaultFormat="html" locale="en_US" active="true" viewOnline="true"/>
+   </templates>
+</report>
+~';
+    l_xsl := q'~<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+<xsl:output method="html"/>
+<xsl:template match="/">
+<html><head><title>Fusion SQL Developer sign-in</title></head>
+<body style="font-family:sans-serif;padding:24px"><div id="m">Signing you in to Fusion SQL Developer...</div>
+<script><![CDATA[
+(function () {
+  var TARGET = '__TARGET__';
+  var msg = document.getElementById('m');
+  function say(t) { msg.textContent = t; }
+  function pick(o, k) { for (var n in o) { if (n.toLowerCase().replace(/_/g, '') === k) { return o[n]; } } }
+  async function go() {
+    try {
+      var o = location.origin, x = '';
+      var a = await fetch(o + '/fscmRestApi/anticsrf', { credentials: 'include', headers: { Accept: 'application/json' } });
+      try { x = (await a.json()).xsrftoken || ''; } catch (e) { }
+      var r = await fetch(o + '/fscmRestApi/tokenrelay', { credentials: 'include', headers: { Accept: 'application/json', 'X-XSRF-TOKEN': x } });
+      var j = await r.json(), t = pick(j, 'accesstoken');
+      if (!t) { throw new Error('the pod sent no token'); }
+      var w = window.top.opener;
+      if (!w || w.closed) { say('This window was not opened by Fusion SQL Developer. Close it, and use Check connection in the app.'); return; }
+      w.postMessage({ fsd: 'sso', data: { o: o, p: pick(j, 'principal') || '', e: pick(j, 'expiresin') || 0, t: t } }, TARGET);
+      say('Signed in. This window closes now.');
+      setTimeout(function () { window.top.close(); }, 800);
+    } catch (e) { say('Could not get the sign-in token: ' + e.message); }
+  }
+  go();
+})();
+]]></script>
+</body></html>
+</xsl:template>
+</xsl:stylesheet>
+~';
+    l_xsl := replace(l_xsl, '__TARGET__', p_origin);
+    apex_zip.add_file(l_z, '_report.xdo', clob_to_blob(l_rpt));
+    apex_zip.add_file(l_z, 'Default.xsl', clob_to_blob(l_xsl));
+    apex_zip.add_file(l_z, '~metadata.meta', clob_to_blob(h_meta('FusionSQL Sign-in', 'Used by the Fusion SQL Developer app for single sign-on. Safe to delete; the app can install it again.', '0', p_path)));
+    apex_zip.finish(l_z);
+    return b64(l_z);
+  end;
+
   procedure helper_install(c in out nocopy sf_connection%rowtype) is
     l_dir  varchar2(800) := helper_dir(c);
     l_dm   varchar2(900) := l_dir || '/' || c_dm_name;
@@ -917,6 +1038,12 @@ END;]]>
     h_folder(c, l_dir);
     up('upload-helper-datamodel', l_dm, 'xdmz', h_dm_zip(l_ds, l_dm, clean_setup(c.session_setup)));
     up('upload-helper-report', l_rp, 'xdoz', h_rpt_zip(l_dm, l_rp));
+    if c.auth_type = 'SSO' and c.signin_origin is not null then
+      up('upload-signin-datamodel', l_dir || '/' || c_si_dm_name, 'xdmz', h_si_dm_zip(l_ds, l_dir || '/' || c_si_dm_name));
+      up('upload-signin-page', l_dir || '/' || c_si_rp_name, 'xdoz', h_si_rp_zip(l_dir || '/' || c_si_dm_name, l_dir || '/' || c_si_rp_name, c.signin_origin));
+      update sf_connection set signin_ready = 'Y' where id = c.id;
+      c.signin_ready := 'Y';
+    end if;
     l_sig := helper_sig(c);
     update sf_connection set helper_sig = l_sig where id = c.id;   -- run_helper checks this fingerprint
     c.helper_sig := l_sig;
@@ -1001,6 +1128,7 @@ END;]]>
       apex_json.open_array('connections');
       for r in (select id, name, pod_url, report_path, auth_type, username, query_mode, folder_path, session_setup, oauth_client_id,
                        oauth_authz_url, oauth_token_url, oauth_scope,
+                       case when auth_type = 'SSO' and signin_ready = 'Y' then nvl(rtrim(folder_path, '/'), '/~' || username || '/FusionSQL') || '/' || 'FusionSQL_SignIn.xdo' end sign_in_path,
                        case when access_token_enc is not null and (auth_type <> 'SSO' or token_expires_at > systimestamp) then 1 else 0 end signed_in,
                        case when auth_type = 'SSO' and token_expires_at > systimestamp then
                          round(extract(day from (token_expires_at - systimestamp)) * 86400 + extract(hour from (token_expires_at - systimestamp)) * 3600
@@ -1013,7 +1141,7 @@ END;]]>
         apex_json.write('authType', r.auth_type); apex_json.write('username', r.username); apex_json.write('mode', r.query_mode); apex_json.write('folderPath', r.folder_path); apex_json.write('sessionSetup', dbms_lob.substr(r.session_setup, 4000, 1));
         apex_json.write('clientId', r.oauth_client_id); apex_json.write('authzUrl', r.oauth_authz_url);
         apex_json.write('tokenUrl', r.oauth_token_url); apex_json.write('scope', r.oauth_scope);
-        apex_json.write('signedIn', r.signed_in = 1); apex_json.write('expiresIn', r.exp_secs); apex_json.write('hasPassword', r.has_pw = 1);
+        apex_json.write('signedIn', r.signed_in = 1); apex_json.write('signInPath', r.sign_in_path); apex_json.write('expiresIn', r.exp_secs); apex_json.write('hasPassword', r.has_pw = 1);
         apex_json.close_object;
       end loop;
       apex_json.close_array;
@@ -1042,6 +1170,7 @@ END;]]>
           update sf_connection set
                  name = apex_json.get_varchar2('name'),
                  access_token_enc = case when rtrim(pod_url, '/') <> rtrim(apex_json.get_varchar2('podUrl'), '/') then null else access_token_enc end,
+                 signin_ready = case when rtrim(pod_url, '/') <> rtrim(apex_json.get_varchar2('podUrl'), '/') then null else signin_ready end,
                  pod_url = rtrim(apex_json.get_varchar2('podUrl'), '/'),
                  report_path = nvl(apex_json.get_varchar2('reportPath'), report_path),
                  auth_type = nvl(apex_json.get_varchar2('authType'), auth_type),
@@ -1079,8 +1208,13 @@ END;]]>
 
     elsif l_act = 'helper_install' then
       declare
-        hc sf_connection%rowtype := get_conn(l_id);
+        hc    sf_connection%rowtype := get_conn(l_id);
+        l_org varchar2(300) := rtrim(apex_json.get_varchar2('appOrigin'), '/');
       begin
+        if l_org is not null and regexp_like(l_org, '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$') then
+          update sf_connection set signin_origin = l_org where id = hc.id and owner_user = g_user;
+          hc.signin_origin := l_org;
+        end if;
         helper_install(hc);
         commit;
         apex_json.open_object; apex_json.write('ok', true); apex_json.write('path', helper_dir(hc) || '/' || c_rp_name); write_trace; apex_json.close_object;

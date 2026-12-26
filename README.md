@@ -170,27 +170,23 @@ If your company signs you in to Fusion with single sign-on, MFA or a company log
 
 ![The SSO connection form](docs/images/13-sso-dialog.jpg)
 
-**Set up (once):**
+**The first time (once per connection):**
 
-1. Add the small sign-in helper to Chrome or Edge. It takes about a minute. Follow [extension/README.md](extension/README.md).
-2. Click the connection name, then **Add connection**. Under **Authentication method** choose **SSO**, fill in the name and pod URL, and click **Create Connection**.
+1. Click the connection name, then **Add connection**. Under **Authentication method** choose **SSO**, fill in the name and pod URL, and click **Create Connection**.
+2. Click **Check connection**. A sign-in window opens. Sign in the way you normally do.
+3. On the pod page, click the **Fusion token** bookmark once. To make it, drag the **Fusion token** button from the connection form (under **First sign-in**) to your bookmarks bar. If you added the optional [Chrome and Edge helper](extension/README.md), you can skip the bookmark. You can also paste the code the bookmark copies into the box in the form.
+4. The app signs in, adds a few small files to your BI Publisher My Folders (a sign-in page is one of them), and checks the connection.
 
-**Every time you need to sign in (about every four hours on the pod we tested, your pod decides):**
+**After that, signing in is automatic.** About every four hours on the pod we tested (your pod decides), the token runs out. The app then opens a sign-in window by itself. If your single sign-on session is still alive, the window closes within a second. If not, you sign in there. Then the query you were running runs again. The status dot next to the connection is orange while you are signed out.
 
-1. Click **Check connection**. A sign-in window opens, like the Fusion sign-in page you know.
-2. Type your username and password there, or sign in the way your company does.
-3. The helper does the rest. The window closes, and your connection is ready.
-
-When the sign-in runs out while you work, the app opens the sign-in window again by itself. If your single sign-on session is still alive it finishes without asking for anything, and the query you were running runs again. The status dot next to the connection turns orange while you are signed out.
-
-**No helper?** Under **No helper? Use a bookmark or paste a token instead** in the connection form there is a **Fusion token** button. Drag it to your bookmarks bar once. Each time you sign in, open your pod, sign in, and click that bookmark on the pod page. You can also paste the code it copies into the box in the form.
+**How the automatic part works.** The sign-in page is a tiny BI Publisher report in your own folder. Its page runs a small script on your pod's own address. The script reads a short-lived token and hands it to the app window that opened it. The address of the app is written into the page, so a token can only be handed to that app.
 
 **How it works, in plain words.** The helper (or the bookmark) runs on your own, already signed-in Fusion page. It asks the pod for a short-lived sign-in token, the same way Fusion's own pages do, and passes it to this app. The app stores the token encrypted and uses it to talk to BI Publisher. Your password and your company login details are never seen by this app.
 
 **This is a beta feature.** It has not been tested on a real SSO pod yet. Things that may differ on your pod:
 
 - BI Publisher has to accept this token. If you see "unauthorized", ask your Fusion admin whether BI Publisher accepts bearer tokens on its SOAP service.
-- The helper only works on pods under `oraclecloud.com`. For a company web address, use the bookmark.
+- The optional helper only works on pods under `oraclecloud.com`. For a company web address, use the bookmark for the first sign-in.
 - The token lasts as long as your pod decides.
 
 If you would rather have your Fusion admin register an app once, there is also **OAuth**. See [docs/OAUTH-ADMIN-REQUEST.md](docs/OAUTH-ADMIN-REQUEST.md) for what to ask, and run `install/optional-oauth.sql` the same way as step 3. This route is untested too.

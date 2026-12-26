@@ -500,7 +500,7 @@
       $('#h-no', bg).onclick = function () { finish('cancel'); };
       $('#h-yes', bg).onclick = function () {
         var m = $('#h-msg', bg); m.style.display = ''; m.style.color = 'var(--sf-muted)'; m.textContent = 'Installing... this takes a few seconds.'; $('#h-yes', bg).disabled = true;
-        api('helper_install', { conn: S.conn.id }).then(function (r) {
+        api('helper_install', { conn: S.conn.id, appOrigin: location.origin }).then(function (r) {
           if (r && r.ok) { finish('retry'); return; }
           $('#h-yes', bg).disabled = false; m.style.color = 'var(--sf-err)'; m.textContent = (r && r.error) || 'The helper could not be installed.';
         }, function (e) { $('#h-yes', bg).disabled = false; m.style.color = 'var(--sf-err)'; m.textContent = e.message; });
@@ -875,8 +875,8 @@
       '<div class="c-oauth full">' + f('sc', 'Scope', cur.scope, 'urn:opc:resource:fa:instanceid=XXXXurn:opc:resource:consumer::all offline_access') + '</div>' +
       '<div class="c-oauth full hint">Register this <b>Redirect URI</b> in your Fusion identity domain confidential app: <code>' + esc(S.redirectUri || '(set in SF_CONFIG)') + '</code></div>' +
       '<div class="c-sso full sso-box">' +
-      '<div class="sso-one">Click <b>Check connection</b>. A sign-in window opens. Sign in there the way you normally do, and you are connected. This needs the small Chrome and Edge helper, added once. <a href="https://github.com/pvsairam/OFSD/tree/main/extension" target="_blank" rel="noopener">How to add it</a> <span class="sso-state" id="c-sso-state"></span></div>' +
-      '<details class="sso-more"><summary>No helper? Use a bookmark or paste a token instead</summary>' +
+      '<div class="sso-one">Click <b>Check connection</b>. A sign-in window opens. Sign in there the way you normally do, and you are connected. <b>The very first time</b>, also click the <b>Fusion token</b> bookmark on the pod page (shown below), or add the small <a href="https://github.com/pvsairam/OFSD/tree/main/extension" target="_blank" rel="noopener">Chrome and Edge helper</a>. After that, signing in is automatic. <span class="sso-state" id="c-sso-state"></span></div>' +
+      '<details class="sso-more"' + (cur.signInPath ? '' : ' open') + '><summary>First sign-in: bookmark or paste a token (no helper needed)</summary>' +
       '<div class="sso-fb">1. <button class="sf-btn sm" id="c-sso-open" type="button">Open my pod</button> and sign in.<br>' +
       '2. On the pod page, click the <b>Fusion token</b> bookmark. First time only: drag this button to your bookmarks bar <a class="sf-btn sm sso-bm" id="c-sso-bm" href="#" title="Drag me to your bookmarks bar">Fusion token</a> or <button class="sf-btn sm" id="c-sso-copy" type="button">copy the bookmark code</button>.<br>' +
       '3. A window opens here and signs you in. Or paste the code the bookmark copied here:</div>' +
@@ -916,7 +916,7 @@
         }
         function waitForSignIn(c) {
           return new Promise(function (resolve, reject) {
-            var t0 = Date.now(), url = podSignInUrl(c.podUrl);
+            var t0 = Date.now(), url = signInUrlFor(c);
             var opened = !!openSignIn(url, win), hinted = false;
             say(opened ? 'The sign-in window is open. Sign in there. This page carries on by itself when you are done.' : 'Your browser blocked the sign-in window. Allow pop-ups for this page, or click Open my pod under No helper, and try again.', !opened);
             var poll = setInterval(function () {
@@ -939,7 +939,7 @@
           return probe().then(function (r) {
             if (r.ok || r.code !== 'helper-missing') return r;
             say('Installing the two helper files on your pod. This takes about 10 seconds...');
-            return api('helper_install', { conn: id }).then(function (h) {
+            return api('helper_install', { conn: id, appOrigin: location.origin }).then(function (h) {
               if (!h.ok) return { ok: false, error: h.error || 'The helper install failed' };
               return loadConns().then(function () { S.conn = S.conns.filter(function (x) { return x.id === id; })[0]; return probe(); });
             });
@@ -988,6 +988,14 @@
   function signInFeatures() { var w = 1000, h = 780; return 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.max(0, Math.round((screen.width - w) / 2)) + ',top=' + Math.max(0, Math.round((screen.height - h) / 3)); }
   function preOpenSignIn() { try { return window.open('about:blank', 'fsd-signin', signInFeatures()); } catch (e) { return null; } }
   function openSignIn(url, w) { if (w && !w.closed) { w.location.href = url; return w; } try { return window.open(url, 'fsd-signin', signInFeatures()); } catch (e) { return null; } }
+  function signInUrlFor(c) {
+    if (c && c.signInPath) {
+      /* the sign-in page report, shown by the BI Publisher viewer. Its script posts the token back to this app window */
+      return String(c.podUrl).replace(/\/+$/, '') + '/xmlpserver' + c.signInPath.split('/').map(encodeURIComponent).join('/').replace(/%7E/g, '~') +
+        '?_xdo=' + encodeURIComponent(c.signInPath) + '&_xt=Default&_xf=html&_xmode=4&_xautorun=true';
+    }
+    return podSignInUrl(c.podUrl);
+  }
   function podSignInUrl(podUrl) { return String(podUrl).replace(/\/+$/, '') + '/#fsd=' + encodeURIComponent(location.origin + location.pathname + location.search); }
   function b64uDecode(t) { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return decodeURIComponent(escape(atob(t))); }
   function jwtClaims(t) { try { return JSON.parse(b64uDecode(String(t).split('.')[1])); } catch (e) { return {}; } }
@@ -1052,7 +1060,7 @@
       var bg = modal('<h2>Signing in to Fusion again</h2><div class="bd"><div class="full">Your sign-in for <b>' + esc(c.name) + '</b> has run out. A sign-in window is opening. Sign in there if it asks. This box closes by itself and your query runs again.</div>' +
         '<div class="full hint">Window did not open? Click Open my pod. No helper installed? Click the <b>Fusion token</b> bookmark on the pod page.</div></div>' +
         '<div class="ft"><button class="sf-btn" id="s-no">Cancel</button><button class="sf-btn" id="s-set">Sign-in help</button><button class="sf-btn pri" id="s-open">Open my pod</button></div>');
-      var url = podSignInUrl(c.podUrl), done = false, t0 = Date.now(), poll;
+      var url = signInUrlFor(c), done = false, t0 = Date.now(), poll;
       openSignIn(url);
       function finish(v) { if (done) return; done = true; clearInterval(poll); bg.remove(); resolve(v); }
       $('#s-no').onclick = function () { finish(false); };
