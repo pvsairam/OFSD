@@ -31,7 +31,7 @@ You should now see **Fusion SQL Developer sign-in helper** in the list. Do not d
 3. A sign-in window opens with your pod's own sign-in page. Sign in the way you normally do, with a username and password, or SSO and MFA.
 4. The helper notices you are signed in, asks the pod for a short-lived token, and sends you back to the app. The window closes and your connection is ready.
 
-The first time, a small box appears on the pod page asking you to allow the app. Choose **Always allow this app** if you trust it. After that it is automatic. When the token runs out (about an hour, your pod decides), the app opens the sign-in window again. If your single sign-on session is still alive, it finishes without asking you for anything, and your query runs again by itself.
+The first time, a small box appears on the pod page asking you to allow the app. Choose **Always allow this app** if you trust it. After that it is automatic. When the token runs out (about four hours on the pod we tested, your pod decides), the app opens the sign-in window again. If your single sign-on session is still alive, it finishes without asking you for anything, and your query runs again by itself.
 
 ## What it can and cannot do
 

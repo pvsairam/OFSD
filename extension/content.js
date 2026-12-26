@@ -15,7 +15,7 @@
       try { chrome.runtime.sendMessage(m, function (r) { res(r || {}); }); } catch (e) { res({}); }
     });
   }
-  function pick(obj, name) { for (var k in obj) if (k.toLowerCase() === name) return obj[k]; }
+  function pick(obj, name) { for (var k in obj) if (k.toLowerCase().replace(/_/g, '') === name) return obj[k]; }   // the pod sends access_token and expires_in
 
   /* one try. Returns {o, p, e, t}, or null when you are not signed in yet */
   async function getToken() {

@@ -491,31 +491,46 @@ create or replace package body sf_api as
     l_tail  varchar2(60) := '</soapenv:Body></soapenv:Envelope>';
     l_pre   pls_integer;
     l_ora   varchar2(4000);
+    l_body  clob;
   begin
     apex_web_service.g_request_headers.delete;
     /* The v2 services take the user id and password as the last two parameters of every operation (over HTTPS).
        With OAuth they stay empty and a bearer token goes in the header instead. */
-    l_op    := regexp_substr(dbms_lob.substr(p_body, 100, 1), '^<v2:([A-Za-z0-9_]+)', 1, 1, null, 1);
-    l_url   := rtrim(c.pod_url, '/') || case
-                 when l_op in ('createFolder', 'uploadObject', 'deleteObject', 'getFolderContents') then '/xmlpserver/services/v2/CatalogService'
-                 else '/xmlpserver/services/v2/ReportService' end;
-    l_close := '</v2:' || l_op || '>';
     if c.auth_type = 'BASIC' then
+      l_op    := regexp_substr(dbms_lob.substr(p_body, 100, 1), '^<v2:([A-Za-z0-9_]+)', 1, 1, null, 1);
+      l_url   := rtrim(c.pod_url, '/') || case
+                   when l_op in ('createFolder', 'uploadObject', 'deleteObject', 'getFolderContents') then '/xmlpserver/services/v2/CatalogService'
+                   else '/xmlpserver/services/v2/ReportService' end;
+      l_close := '</v2:' || l_op || '>';
       l_creds := '<v2:userID>' || xml_esc(c.username) || '</v2:userID><v2:password>' || xml_esc(dec(c.password_enc)) || '</v2:password>';
+      l_env   := '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v2="http://xmlns.oracle.com/oxp/service/v2"><soapenv:Header/><soapenv:Body>';
+      l_pre   := dbms_lob.getlength(l_env);
+      -- operation body without its closing tag, then the credentials, then the closing tag
+      dbms_lob.copy(l_env, p_body, dbms_lob.getlength(p_body) - length(l_close), l_pre + 1, 1);
+      dbms_lob.writeappend(l_env, length(l_creds), l_creds);
+      dbms_lob.writeappend(l_env, length(l_close), l_close);
+      dbms_lob.writeappend(l_env, length(l_tail), l_tail);
+      set_header(1, 'Content-Type', 'text/xml;charset=UTF-8');
+      set_header(2, 'SOAPAction', '""');
     else
-      l_creds := '<v2:userID></v2:userID><v2:password></v2:password>';
-    end if;
-    l_env   := '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v2="http://xmlns.oracle.com/oxp/service/v2"><soapenv:Header/><soapenv:Body>';
-    l_pre   := dbms_lob.getlength(l_env);
-    -- operation body without its closing tag, then the credentials, then the closing tag
-    dbms_lob.copy(l_env, p_body, dbms_lob.getlength(p_body) - length(l_close), l_pre + 1, 1);
-    dbms_lob.writeappend(l_env, length(l_creds), l_creds);
-    dbms_lob.writeappend(l_env, length(l_close), l_close);
-    dbms_lob.writeappend(l_env, length(l_tail), l_tail);
-    set_header(1, 'Content-Type', 'text/xml;charset=UTF-8');
-    set_header(2, 'SOAPAction', '""');
-    if c.auth_type <> 'BASIC' then
-      set_header(3, 'Authorization', 'Bearer ' || access_token(c));
+      /* Sign-in with a token (SSO or OAuth). The v2 services ignore a bearer token and ask for a user id, so the token goes to
+         ExternalReportWSSService instead. It is SOAP 1.2, has no user id or password, and a few names differ from v2:
+         createFolder is createReportFolder, uploadObject is uploadReportObject, deleteObject is deleteReport (objectAbsolutePath
+         becomes reportAbsolutePath), and the list of parameters has no listOfParamNameValues level. */
+      l_url  := rtrim(c.pod_url, '/') || '/xmlpserver/services/ExternalReportWSSService';
+      l_body := p_body;
+      l_body := replace(l_body, 'v2:listOfParamNameValues>', 'v2:pnv>');
+      l_body := replace(replace(l_body, '<v2:pnv>', ''), '</v2:pnv>', '');
+      l_body := replace(l_body, 'v2:createFolder>', 'v2:createReportFolder>');
+      l_body := replace(l_body, 'v2:uploadObject>', 'v2:uploadReportObject>');
+      l_body := replace(l_body, 'v2:deleteObject>', 'v2:deleteReport>');
+      l_body := replace(l_body, 'v2:objectAbsolutePath>', 'v2:reportAbsolutePath>');
+      l_body := replace(l_body, 'v2:', 'pub:');
+      l_env  := '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:pub="http://xmlns.oracle.com/oxp/service/PublicReportService"><soap:Header/><soap:Body>';
+      dbms_lob.append(l_env, l_body);
+      dbms_lob.writeappend(l_env, length('</soap:Body></soap:Envelope>'), '</soap:Body></soap:Envelope>');
+      set_header(1, 'Content-Type', 'application/soap+xml;charset=UTF-8');
+      set_header(2, 'Authorization', 'Bearer ' || access_token(c));
     end if;
     l_resp := apex_web_service.make_rest_request(
       p_url => l_url, p_http_method => 'POST', p_body => l_env, p_transfer_timeout => 300);

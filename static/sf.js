@@ -972,7 +972,7 @@
       "var a=await fetch(o+'/fscmRestApi/anticsrf',H),at=await a.text(),x='';try{var j=JSON.parse(at);x=j.xsrftoken||j.token||j.value||'';}catch(e){x=at.trim();}" +
       "if(!x)x=a.headers.get('X-XSRF-TOKEN')||'';" +
       "var r=await fetch(o+'/fscmRestApi/tokenrelay',{credentials:'include',headers:{Accept:'application/json','X-XSRF-TOKEN':x}});" +
-      "var tj=await r.json(),g=function(k){for(var n in tj){if(n.toLowerCase()===k)return tj[n];}},t=g('accesstoken');" +
+      "var tj=await r.json(),g=function(k){for(var n in tj){if(n.toLowerCase().replace(/_/g,'')===k)return tj[n];}},t=g('accesstoken');" +
       "if(!t)throw new Error('The pod sent no token. Are you signed in on this page?');" +
       "var d=btoa(unescape(encodeURIComponent(JSON.stringify({o:o,p:g('principal')||'',e:g('expiresin')||0,t:t})))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');" +
       "try{await navigator.clipboard.writeText('sf1:'+d);}catch(e){}" +

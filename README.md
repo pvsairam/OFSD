@@ -175,7 +175,7 @@ If your company signs you in to Fusion with single sign-on, MFA or a company log
 1. Add the small sign-in helper to Chrome or Edge. It takes about a minute. Follow [extension/README.md](extension/README.md).
 2. Click the connection name, then **Add connection**. Under **Authentication method** choose **SSO**, fill in the name and pod URL, and click **Create Connection**.
 
-**Every time you need to sign in (about once an hour):**
+**Every time you need to sign in (about every four hours on the pod we tested, your pod decides):**
 
 1. Click **Check connection**. A sign-in window opens, like the Fusion sign-in page you know.
 2. Type your username and password there, or sign in the way your company does.
