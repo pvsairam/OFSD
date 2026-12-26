@@ -103,18 +103,17 @@ It is safe to run this script again later. It will not delete your data.
    |---|---|
    | Connection name | Any name you like, for example `My Fusion pod` |
    | Fusion pod URL | The start of your Fusion address, for example `https://abcd.fa.us2.oraclecloud.com`. No slash at the end. |
-   | Sign in with | Username and password (or Browser sign-in, see [Company single sign-on](#company-single-sign-on-sso)) |
+   | Authentication method | Local (or SSO, see [Company single sign-on](#company-single-sign-on-sso)) |
    | Fusion username | The username you use to sign in to Fusion |
    | Password | Your Fusion password |
 
    ![The connection form](docs/images/10-connection.jpg)
 
-3. Click **Install helper**. This puts two small files into `My Folders/FusionSQL` in BI Publisher. It takes about 10 seconds.
-4. Click **Test**. You want to see a green tick and **Connected**.
+3. Click **Validate Setup**. It checks your login, puts two small helper files into `My Folders/FusionSQL` in BI Publisher if they are not there yet (about 10 seconds), and runs a tiny test query. You want to see a green tick and **Setup is good**.
 
    ![A good test](docs/images/11-connection-test.jpg)
 
-5. Click **Save & Connect**.
+4. Click **Create Connection**.
 
 Your Fusion password is stored encrypted in your own workspace. Read [docs/SECURITY.md](docs/SECURITY.md) to see what that does and does not protect against.
 
@@ -139,15 +138,15 @@ That is it. You are set up.
 - **Rows box.** It sets how many rows to fetch each time (default 100). Click **Fetch next** to get more.
 - **Where is my work saved?** Your scripts, history, snippets and connections are saved in your own APEX workspace database. A draft of the open tab is also kept in your browser.
 - **Several pods.** Click the connection name and choose **Add connection**.
-- **Session setup (optional).** Under **Advanced** on a connection you can add a few lines that run before every query, for example to pick a business unit with `MO_GLOBAL`. Only `MO_GLOBAL` and `FND_GLOBAL` calls are allowed. After you change it, click **Install helper** again.
+- **Session setup (optional).** Under **Advanced** on a connection you can add a few lines that run before every query, for example to pick a business unit with `MO_GLOBAL`. Only `MO_GLOBAL` and `FND_GLOBAL` calls are allowed. After you change it, click **Validate Setup** again.
 - **Custom folder (optional).** Under **Advanced** you can use a shared folder such as `/Custom/FusionSQL` instead of your own My Folders.
 
 ## Troubleshooting
 
 **"The helper is not installed on this pod yet, or it needs an update."**
-Open the connection and click **Install helper**.
+Open the connection and click **Validate Setup**. It installs the helper.
 
-**Install helper fails, or Test says access denied.**
+**Validate Setup says the helper install failed, or access is denied.**
 Your Fusion user probably lacks BI Publisher rights. Ask your Fusion admin to give you the **BI Author** role (or `BIAuthor`). Then try again.
 
 **"Invalid username or password" but you can sign in to Fusion in the browser.**
@@ -173,7 +172,7 @@ If your company signs you in to Fusion with single sign-on, MFA or a company log
 
 **Set up (once):**
 
-1. Add a connection and choose **Sign in with: Browser sign-in (SSO, beta)**. Save it.
+1. Click the connection name, then **Add connection**. Under **Authentication method** choose **SSO**, fill in the name and pod URL, and click **Create Connection**.
 2. Drag the **Fusion token** button from the dialog to your browser's bookmarks bar. If dragging does not work, click **Copy bookmark code**, make a new bookmark, and paste the code as its address.
 
 **Every time you need to sign in (about once an hour):**

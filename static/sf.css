@@ -242,3 +242,8 @@ pre.sf-out{margin:0;padding:12px 16px;font-family:var(--sf-mono);font-size:13px;
 .sf-modal .sso-state{color:var(--sf-null)}.sf-modal .sso-state.ok{color:var(--sf-ok)}
 .sf-modal .sso-more summary{cursor:pointer;color:var(--sf-null);font-size:13px;margin-bottom:8px}
 .sf-modal .sso-more textarea{width:100%;border:0;background:transparent;outline:0;font-family:var(--sf-mono);font-size:12px;resize:vertical}
+/* authentication method radios */
+.sf-modal .c-radios{display:flex;gap:6px 22px;flex-wrap:wrap;margin-top:8px}
+.sf-modal .c-radios label{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--sf-fg);font-size:14px;margin:0}
+.sf-modal .c-radios input{width:16px;height:16px;margin:0;cursor:pointer}
+.sf-modal .c-radios span{color:var(--sf-null);font-size:12px}

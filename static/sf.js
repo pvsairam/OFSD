@@ -862,9 +862,12 @@
   function openConnections(editId) {
     var cur = editId === -1 ? {} : (S.conns.filter(function (c) { return c.id === editId; })[0] || S.conn || {});
     var f = function (id, label, v, ph, type, cls) { return '<div class="' + (cls || '') + '"><label>' + label + '</label><div class="sf-field"><input id="c-' + id + '" type="' + (type || 'text') + '" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '" autocomplete="off"></div></div>'; };
-    var h = '<h2>' + (cur.id ? 'Connection' : 'Add connection') + '</h2><div class="bd">' +
+    var h = '<h2>' + (cur.id ? 'Edit connection' : 'Create connection') + '</h2><div class="bd">' +
       f('name', 'Connection name', cur.name, 'My Fusion pod') + f('pod', 'Fusion pod URL (https, no slash at the end)', cur.podUrl, 'https://abcd.fa.us2.oraclecloud.com') +
-      '<div><label>Sign in with</label><div class="sf-field"><select id="c-auth"><option value="BASIC">Username and password</option><option value="SSO">Browser sign-in (SSO, beta)</option><option value="OAUTH">OAuth 2.0 (your admin registers an app)</option></select>' + I.caret + '</div></div><div></div>' +
+      '<div class="full"><label>Authentication method</label><input type="hidden" id="c-auth" value="BASIC"><div class="c-radios">' +
+      '<label><input type="radio" name="c-authr" value="BASIC"> Local <span>Fusion username and password</span></label>' +
+      '<label><input type="radio" name="c-authr" value="SSO"> SSO <span>sign in in your browser (beta)</span></label>' +
+      '<label><input type="radio" name="c-authr" value="OAUTH"> OAuth <span>your admin registers an app</span></label></div></div>' +
       f('user', 'Fusion username', cur.username, 'you@company.com', 'text', 'c-userf') + '<div class="c-basic">' + f('pw', 'Password' + (cur.hasPassword ? ' (saved, leave blank to keep)' : ''), '', '', 'password') + '</div><div class="c-oauth"></div>' +
       '<div class="c-oauth full">' + f('idd', 'Identity domain URL (your Fusion admin gives you this)', String(cur.authzUrl || '').replace(/\/oauth2\/v1\/authorize.*$/, ''), 'https://idcs-xxxx.identity.oraclecloud.com') + '</div>' +
       '<div class="c-oauth">' + f('cid', 'Client ID', cur.clientId, '') + '</div><div class="c-oauth">' + f('csec', 'Client secret (leave blank to keep)', '', '', 'password') + '</div>' +
@@ -878,23 +881,46 @@
       '<details class="sso-more"><summary>The bookmark does not work? Paste the token instead</summary><div class="sf-field" style="height:auto;padding:6px 10px"><textarea id="c-sso-tok" rows="3" spellcheck="false" placeholder="Paste the code the bookmark copied. It starts with sf1:"></textarea></div><button class="sf-btn sm" id="c-sso-use" type="button" style="margin-top:8px">Use this token</button></details></div>' +
       '<details class="full c-adv"' + ((cur.folderPath || cur.sessionSetup) ? ' open' : '') + '><summary>Advanced (most people can skip this)</summary>' +
       '<label>Folder for the two helper files. Leave empty to use /~YOUR_USERNAME/FusionSQL. Fill it in only if you cannot write there.</label><div class="sf-field"><input id="c-fp" value="' + esc(cur.folderPath || '') + '" placeholder="/~YOUR_USERNAME/FusionSQL  or  /Custom/FusionSQL"></div>' +
-      '<label style="margin-top:10px;display:block">Session setup. Runs before every query, for example a multi-org context. Only MO_GLOBAL and FND_GLOBAL calls with plain text or number values are accepted. End each with a semicolon. Press Install helper again after you change it.</label><div class="sf-field"><textarea id="c-ss" rows="3" spellcheck="false" placeholder="MO_GLOBAL.INIT(\'your security context name\');">' + esc(cur.sessionSetup || '') + '</textarea></div></details>' +
+      '<label style="margin-top:10px;display:block">Session setup. Runs before every query, for example a multi-org context. Only MO_GLOBAL and FND_GLOBAL calls with plain text or number values are accepted. End each with a semicolon. Press Validate Setup again after you change it.</label><div class="sf-field"><textarea id="c-ss" rows="3" spellcheck="false" placeholder="MO_GLOBAL.INIT(\'your security context name\');">' + esc(cur.sessionSetup || '') + '</textarea></div></details>' +
       '<div class="full hint" id="c-msg"></div></div>' +
-      '<div class="ft"><button class="sf-btn sm" id="c-del">Delete</button><span class="sf-sp"></span><button class="sf-btn" id="c-helper" title="Create the two helper files in your BI Publisher folder">Install helper</button><button class="sf-btn" id="c-test">Test</button><button class="sf-btn c-oauth" id="c-sign">Sign in with Fusion</button><button class="sf-btn" id="c-save">Save</button><button class="sf-btn pri" id="c-go">Save &amp; Connect</button></div>';
+      '<div class="ft"><button class="sf-btn sm" id="c-del">Delete</button><span class="sf-sp"></span><button class="sf-btn" id="c-cancel">Cancel</button><button class="sf-btn c-oauth" id="c-sign">Sign in with Fusion</button><button class="sf-btn" id="c-test" title="Checks the sign-in and your pod. Installs the two helper files if they are missing">Validate Setup</button><button class="sf-btn pri" id="c-go">' + (cur.id ? 'Save' : 'Create Connection') + '</button></div>';
     var bg = modal(h, function (bg) {
-      var id = cur.id || null; $('#c-auth').value = cur.authType || 'BASIC'; if (!id) $('#c-del').style.display = 'none';
+      var id = cur.id || null; if (!id) $('#c-del').style.display = 'none';
       function vis() { var v = $('#c-auth').value; $$('.c-basic', bg).forEach(function (x) { x.style.display = v === 'BASIC' ? '' : 'none'; }); $$('.c-oauth', bg).forEach(function (x) { x.style.display = v === 'OAUTH' ? '' : 'none'; }); $$('.c-sso', bg).forEach(function (x) { x.style.display = v === 'SSO' ? '' : 'none'; }); $$('.c-userf', bg).forEach(function (x) { x.style.display = v === 'SSO' ? 'none' : ''; }); }
-      vis(); $('#c-auth').onchange = vis;
+      function setAuth(v) { $('#c-auth').value = v; $$('[name=c-authr]', bg).forEach(function (r) { r.checked = r.value === v; }); vis(); }
+      $$('[name=c-authr]', bg).forEach(function (r) { r.onchange = function () { setAuth(r.value); }; });
+      setAuth(cur.authType || 'BASIC');
       function say(t, bad) { var m = $('#c-msg'); m.style.whiteSpace = 'pre-wrap'; m.style.color = bad ? 'var(--sf-err)' : 'var(--sf-ok)'; m.textContent = t; }
       function fail(e) { if (e && e.message) say(e.message, true); else if (typeof e === 'string' && e) say(e, true); }
       function payload() { var g = function (k) { return $('#c-' + k).value.trim(); }; return { conn: id, name: g('name'), podUrl: g('pod'), authType: $('#c-auth').value, mode: 'HELPER', folderPath: g('fp'), sessionSetup: ($('#c-ss').value || '').trim(), username: g('user'), password: $('#c-pw').value, clientId: g('cid'), clientSecret: $('#c-csec').value, authzUrl: g('az'), tokenUrl: g('tk'), scope: g('sc') }; }
       function save() { var p = payload(); if (!p.name || !/^https:\/\//.test(p.podUrl)) { say('Name and an https:// pod URL are required', true); return Promise.reject(); } return api('conn_save', p).then(function (r) { if (!r.ok) { say(r.error, true); throw 0; } id = r.id; return loadConns(); }); }
       $('#c-idd').oninput = function () { var b = this.value.trim().replace(/\/+$/, ''); $('#c-az').value = b ? b + '/oauth2/v1/authorize' : ''; $('#c-tk').value = b ? b + '/oauth2/v1/token' : ''; };
-      $('#c-helper').onclick = function () { say('Installing the helper...'); save().then(function () { return api('helper_install', { conn: id }); }).then(function (r) { say(r.ok ? 'Helper installed at ' + r.path : (r.error || 'Install failed'), !r.ok); if (r.ok) loadConns(); }).catch(fail); };
-      $('#c-save').onclick = function () { save().then(function () { say('Saved.'); }).catch(fail); };
+      $('#c-cancel').onclick = function () { bg.remove(); };
       $('#c-go').onclick = function () { save().then(function () { selectConn(id); bg.remove(); toast('Connected to ' + S.conn.name); }).catch(fail); };
       $('#c-del').onclick = function () { if (id && confirm('Delete this connection?')) api('conn_delete', { conn: id }).then(function () { bg.remove(); return loadConns(); }).then(function () { selectConn(S.conn && S.conn.id); }).catch(fail); };
-      $('#c-test').onclick = function () { say('Testing. This runs a tiny query on your Fusion pod.'); save().then(function () { var keep = S.conn; S.conn = S.conns.filter(function (c) { return c.id === id; })[0]; return exec("select 'SUCCESS' as CONNECTION_STATUS, user as DB_USER, sysdate as SERVER_DATE from dual", 0, 1).then(function (r) { S.conn = keep; var m = $('#c-msg'); m.style.whiteSpace = 'pre-wrap'; m.style.color = r.ok ? 'var(--sf-ok)' : 'var(--sf-err)'; m.textContent = (r.ok ? '\u2714 Connected in ' + r.ms + ' ms. Fusion user ' + ((r.rows[0] && r.rows[0][1]) || 'ok') + '\n' + traceText(r.trace) : (r.code === 'helper-missing' ? '\u2716 The helper is not installed on this pod yet, or it needs an update. Click Install helper.' : '\u2716 ' + r.error)); }); }).catch(fail); };
+      $('#c-test').onclick = function () {
+        say('Checking your setup...');
+        var keepId = S.conn && S.conn.id;
+        function show(r) {
+          var m = $('#c-msg'); m.style.whiteSpace = 'pre-wrap'; m.style.color = r.ok ? 'var(--sf-ok)' : 'var(--sf-err)';
+          m.textContent = r.ok ? '\u2714 Setup is good. Connected in ' + r.ms + ' ms. Fusion user ' + ((r.rows[0] && r.rows[0][1]) || 'ok') + '\n' + traceText(r.trace)
+            : '\u2716 ' + (r.code === 'sso-required' ? 'You are not signed in yet. Follow steps 1 to 3 above, then click Validate Setup again.' : r.error);
+        }
+        save().then(function () {
+          var c = S.conns.filter(function (x) { return x.id === id; })[0];
+          if (c.authType === 'SSO' && !c.signedIn) { say('You are not signed in yet. Follow steps 1 to 3 above, then click Validate Setup again.', true); return; }
+          S.conn = c;
+          function probe() { return exec("select 'SUCCESS' as CONNECTION_STATUS, user as DB_USER, sysdate as SERVER_DATE from dual", 0, 1); }
+          return probe().then(function (r) {
+            if (r.ok || r.code !== 'helper-missing') return r;
+            say('Installing the two helper files on your pod. This takes about 10 seconds...');
+            return api('helper_install', { conn: id }).then(function (h) {
+              if (!h.ok) return { ok: false, error: h.error || 'The helper install failed' };
+              return loadConns().then(function () { S.conn = S.conns.filter(function (x) { return x.id === id; })[0]; return probe(); });
+            });
+          }).then(function (r) { S.conn = S.conns.filter(function (x) { return x.id === keepId; })[0] || S.conns[0] || null; show(r); });
+        }).catch(fail);
+      };
       /* browser sign-in (SSO): the bookmark reads a short-lived token on the pod page, a tab opens here and saves it */
       var bm = $('#c-sso-bm'); bm.setAttribute('href', ssoBookmarklet()); bm.onclick = function (e) { e.preventDefault(); toast('Drag this button to your bookmarks bar. Do not click it here.'); };
       function ssoState() { var c = S.conns.filter(function (x) { return x.id === id; })[0], el = $('#c-sso-state'); if (!el) return; if (!c || !c.signedIn) { el.textContent = 'Not signed in yet.'; el.className = 'sso-state'; } else { el.textContent = '\u2714 Signed in as ' + (c.username || 'your Fusion user') + '. Good for about ' + Math.max(1, Math.round((c.expiresIn || 0) / 60)) + ' minutes.'; el.className = 'sso-state ok'; } }
