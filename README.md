@@ -174,7 +174,7 @@ If your company signs you in to Fusion with single sign-on, MFA or a company log
 
 1. Click the connection name, then **Add connection**. Under **Authentication method** choose **SSO**, fill in the name and pod URL, and click **Create Connection**.
 2. Click **Check connection**. A sign-in window opens. Sign in the way you normally do.
-3. On the pod page, click the **Fusion token** bookmark once. To make it, drag the **Fusion token** button from the connection form (under **First sign-in**) to your bookmarks bar. If you added the optional [Chrome and Edge helper](extension/README.md), you can skip the bookmark. You can also paste the code the bookmark copies into the box in the form.
+3. On the pod page, click the **Fusion token** bookmark once. To make it, drag the **Fusion token** button from the connection form (under **First sign-in**) to your bookmarks bar. You can also paste the code the bookmark copies into the box in the form.
 4. The app signs in, adds a few small files to your BI Publisher My Folders (a sign-in page is one of them), and checks the connection.
 
 **After that, signing in is automatic.** About every four hours on the pod we tested (your pod decides), the token runs out. The app then opens a sign-in window by itself. If your single sign-on session is still alive, the window closes within a second. If not, you sign in there. Then the query you were running runs again. The status dot next to the connection is orange while you are signed out.
@@ -204,7 +204,6 @@ Open `preview/index.html` in a browser. It is a demo with fake data, handy for a
 | `install/optional-oauth.sql` | Optional, for the OAuth experiment |
 | `static/` | The app's JavaScript, CSS and the Fusion table list (already inside `2-app.sql`) |
 | `scripts/build-table-index.py` | Rebuilds the table list in `static/fusion-tables.json` |
-| `extension/` | The sign-in helper for Chrome and Edge (only needed for SSO) |
 | `docs/` | Security notes and the OAuth admin request |
 
 ## Security in short

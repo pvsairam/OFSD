@@ -875,7 +875,7 @@
       '<div class="c-oauth full">' + f('sc', 'Scope', cur.scope, 'urn:opc:resource:fa:instanceid=XXXXurn:opc:resource:consumer::all offline_access') + '</div>' +
       '<div class="c-oauth full hint">Register this <b>Redirect URI</b> in your Fusion identity domain confidential app: <code>' + esc(S.redirectUri || '(set in SF_CONFIG)') + '</code></div>' +
       '<div class="c-sso full sso-box">' +
-      '<div class="sso-one">Click <b>Check connection</b>. A sign-in window opens. Sign in there the way you normally do, and you are connected. <b>The very first time</b>, also click the <b>Fusion token</b> bookmark on the pod page (shown below), or add the small <a href="https://github.com/pvsairam/OFSD/tree/main/extension" target="_blank" rel="noopener">Chrome and Edge helper</a>. After that, signing in is automatic. <span class="sso-state" id="c-sso-state"></span></div>' +
+      '<div class="sso-one">Click <b>Check connection</b>. A sign-in window opens. Sign in there the way you normally do, and you are connected. <b>The very first time</b>, also click the <b>Fusion token</b> bookmark on the pod page (shown below). After that, signing in is automatic. <span class="sso-state" id="c-sso-state"></span></div>' +
       '<details class="sso-more"' + (cur.signInPath ? '' : ' open') + '><summary>First sign-in: bookmark or paste a token (no helper needed)</summary>' +
       '<div class="sso-fb">1. <button class="sf-btn sm" id="c-sso-open" type="button">Open my pod</button> and sign in.<br>' +
       '2. On the pod page, click the <b>Fusion token</b> bookmark. First time only: drag this button to your bookmarks bar <a class="sf-btn sm sso-bm" id="c-sso-bm" href="#" title="Drag me to your bookmarks bar">Fusion token</a> or <button class="sf-btn sm" id="c-sso-copy" type="button">copy the bookmark code</button>.<br>' +
@@ -996,7 +996,7 @@
     }
     return podSignInUrl(c.podUrl);
   }
-  function podSignInUrl(podUrl) { return String(podUrl).replace(/\/+$/, '') + '/#fsd=' + encodeURIComponent(location.origin + location.pathname + location.search); }
+  function podSignInUrl(podUrl) { return String(podUrl).replace(/\/+$/, '') + '/'; }
   function b64uDecode(t) { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return decodeURIComponent(escape(atob(t))); }
   function jwtClaims(t) { try { return JSON.parse(b64uDecode(String(t).split('.')[1])); } catch (e) { return {}; } }
   function refreshConns() {
