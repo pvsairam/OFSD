@@ -77,8 +77,11 @@
       var d = await getToken();
       if (d) {
         finished = true;
-        note('Signed in. Taking you back to Fusion SQL Developer...');
-        var r = await ask({ type: 'done', data: d });
+        /* the app opened this window, so hand the token straight back to it. If that is not possible the background part sends this tab to the app */
+        var delivered = false;
+        try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ fsd: 'sso', data: d }, p.returnOrigin); delivered = true; } } catch (e) { }
+        note(delivered ? 'Signed in. This window closes now.' : 'Signed in. Taking you back to Fusion SQL Developer...');
+        var r = await ask({ type: 'done', data: d, delivered: delivered });
         if (!r.ok) note('The sign-in could not be handed over. Close this tab and try again from the app.');
         return;
       }

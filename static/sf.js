@@ -967,25 +967,28 @@
      and gets a short-lived token. It copies the token as a code and opens this app with the code in the address after the # sign,
      which browsers never send to a server. */
   function ssoBookmarklet() {
-    var app = location.origin + location.pathname;
+    /* Runs on the pod page. When the app opened that window, the token goes straight back to the app with postMessage. Otherwise the
+       app is opened with the token in the address (the part after #), using the address of this app session so you stay signed in. */
+    var appUrl = (location.origin + location.pathname + location.search).replace(/'/g, ''), appOrigin = location.origin;
     var js = "(async function(){try{var o=location.origin,H={credentials:'include',headers:{Accept:'application/json'}};" +
       "var a=await fetch(o+'/fscmRestApi/anticsrf',H),at=await a.text(),x='';try{var j=JSON.parse(at);x=j.xsrftoken||j.token||j.value||'';}catch(e){x=at.trim();}" +
       "if(!x)x=a.headers.get('X-XSRF-TOKEN')||'';" +
       "var r=await fetch(o+'/fscmRestApi/tokenrelay',{credentials:'include',headers:{Accept:'application/json','X-XSRF-TOKEN':x}});" +
       "var tj=await r.json(),g=function(k){for(var n in tj){if(n.toLowerCase().replace(/_/g,'')===k)return tj[n];}},t=g('accesstoken');" +
       "if(!t)throw new Error('The pod sent no token. Are you signed in on this page?');" +
-      "var d=btoa(unescape(encodeURIComponent(JSON.stringify({o:o,p:g('principal')||'',e:g('expiresin')||0,t:t})))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');" +
+      "var m={o:o,p:g('principal')||'',e:g('expiresin')||0,t:t};" +
+      "if(window.opener&&!window.opener.closed){window.opener.postMessage({fsd:'sso',data:m},'" + appOrigin + "');window.close();return;}" +
+      "var d=btoa(unescape(encodeURIComponent(JSON.stringify(m)))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');" +
       "try{await navigator.clipboard.writeText('sf1:'+d);}catch(e){}" +
-      "var w=window.open('" + app.replace(/'/g, '') + "#sso='+d,'_blank');if(!w)alert('The sign-in code is copied. Go back to Fusion SQL Developer and paste it.');" +
+      "var w=window.open('" + appUrl + "#sso='+d,'_blank');if(!w)alert('The sign-in code is copied. Go back to Fusion SQL Developer and paste it.');" +
       "}catch(e){alert('Fusion token failed: '+e.message);}})();";
     return 'javascript:' + js;
   }
-  /* the pod address with the app's own address after #fsd=. The helper extension reads it and later sends the token back there */
   /* the sign-in opens in its own window, not a tab */
   function signInFeatures() { var w = 1000, h = 780; return 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.max(0, Math.round((screen.width - w) / 2)) + ',top=' + Math.max(0, Math.round((screen.height - h) / 3)); }
   function preOpenSignIn() { try { return window.open('about:blank', 'fsd-signin', signInFeatures()); } catch (e) { return null; } }
   function openSignIn(url, w) { if (w && !w.closed) { w.location.href = url; return w; } try { return window.open(url, 'fsd-signin', signInFeatures()); } catch (e) { return null; } }
-  function podSignInUrl(podUrl) { return String(podUrl).replace(/\/+$/, '') + '/#fsd=' + encodeURIComponent(location.origin + location.pathname); }
+  function podSignInUrl(podUrl) { return String(podUrl).replace(/\/+$/, '') + '/#fsd=' + encodeURIComponent(location.origin + location.pathname + location.search); }
   function b64uDecode(t) { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return decodeURIComponent(escape(atob(t))); }
   function jwtClaims(t) { try { return JSON.parse(b64uDecode(String(t).split('.')[1])); } catch (e) { return {}; } }
   function refreshConns() {
@@ -1014,6 +1017,19 @@
       else throw 0;
     } catch (e) { return Promise.reject(new Error('That is not a sign-in code. It should start with sf1: or be a token with two dots in it.')); }
     return ssoSaveToken(d, preferId);
+  }
+  /* the pod page (bookmark or helper) sends the token here when this app opened that window */
+  function onSsoMessage(ev) {
+    var m = ev.data; if (!m || m.fsd !== 'sso' || !m.data || typeof m.data.t !== 'string') return;
+    if (ev.origin !== m.data.o) return;   // the token has to come from the pod page that it names
+    ssoSaveToken(m.data).then(function (c) {
+      toast('Signed in to Fusion');
+      try { ev.source.postMessage({ fsd: 'ok' }, ev.origin); } catch (e) { }
+      return refreshConns();
+    }).catch(function (e) {
+      try { ev.source.postMessage({ fsd: 'fail', error: e.message }, ev.origin); } catch (x) { }
+      ssoFail(e.message);
+    });
   }
   function finishSSOFromHash() {
     var m = /^#sso=([A-Za-z0-9_-]+)/.exec(location.hash); if (!m) return false;
@@ -1134,6 +1150,7 @@
     renderNav('nav');
     loadIndex().then(function () { if (S.navTab === 'nav') loadTables(); });
     initEditor().then(function () { ED.layout(); ED.focus(); });
+    window.addEventListener('message', onSsoMessage);
     loadConns().then(function () { renderNav('nav'); finishOAuthFromHash(); var sso = finishSSOFromHash(); if (!S.conn && !sso && location.hash.indexOf('#oauth=') !== 0) setTimeout(function () { openConnections(); }, 400); setStatus('Ready'); });
     setInterval(function () { if (S.conn && S.conn.authType === 'SSO') refreshConns(); }, 60000);
     window.SF = { state: S, applyBinds: applyBinds, guessBindType: guessBindType, idx: idxSearch, getIdx: function () { return IDX; }, run: run, formatSQL: formatSQL, splitStatements: splitStatements, parseCSV: parseCSV, demo: DEMO };

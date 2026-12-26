@@ -24,7 +24,7 @@ chrome.tabs.onUpdated.addListener(function (tabId, info) {
   try {
     var pod = new URL(u), back = new URL(decodeURIComponent(m[1]));
     if (!/\.oraclecloud\.com$/.test(pod.hostname) || back.protocol !== 'https:') return;
-    var rec = {}; rec[keyOf(tabId)] = { returnUrl: back.origin + back.pathname, returnOrigin: back.origin, t: Date.now() };
+    var rec = {}; rec[keyOf(tabId)] = { returnUrl: back.origin + back.pathname + back.search, returnOrigin: back.origin, t: Date.now() };
     chrome.storage.session.set(rec);
   } catch (e) { /* not for us */ }
 });
@@ -61,6 +61,7 @@ async function handle(m, sender) {
     if (!(p.once === true || allowed.indexOf(p.returnOrigin) > -1)) return {};   // the user did not allow this app
     if (d.o !== origin || !d.t) return {};                                       // the token must come from the page that sent it
     await chrome.storage.session.remove(key);
+    if (m.delivered === true) { await chrome.tabs.remove(tabId); return { ok: true }; }   // the app got the token directly, so this window is done
     await chrome.tabs.update(tabId, { url: p.returnUrl + '#sso=' + b64u(JSON.stringify({ o: d.o, p: d.p || '', e: d.e || 0, t: d.t })) });
     return { ok: true };
   }
