@@ -103,7 +103,7 @@ It is safe to run this script again later. It will not delete your data.
    |---|---|
    | Connection name | Any name you like, for example `My Fusion pod` |
    | Fusion pod URL | The start of your Fusion address, for example `https://abcd.fa.us2.oraclecloud.com`. No slash at the end. |
-   | Sign in with | Username and password |
+   | Sign in with | Username and password (or Browser sign-in, see [Company single sign-on](#company-single-sign-on-sso)) |
    | Fusion username | The username you use to sign in to Fusion |
    | Password | Your Fusion password |
 
@@ -165,9 +165,34 @@ Open the **Results** page, choose **Detail**, and read the error. The most commo
 **The import asks for a parsing schema and the list is empty.**
 Your workspace has no schema assigned. Ask your APEX admin to assign one.
 
-## Sign in with your company login (experimental)
+## Company single sign-on (SSO)
 
-This is optional and not tested on a real pod yet. The normal username and password route above is the supported way. If you want to try OAuth, see [docs/OAUTH-ADMIN-REQUEST.md](docs/OAUTH-ADMIN-REQUEST.md) for what to ask your Fusion admin, and run `install/optional-oauth.sql` the same way as step 3.
+If your company signs you in to Fusion with single sign-on, MFA or a company login page, you may not have a Fusion password to type in. Use **Browser sign-in (SSO, beta)** instead. It needs no help from your Fusion admin.
+
+![Browser sign-in](docs/images/13-sso-dialog.jpg)
+
+**Set up (once):**
+
+1. Add a connection and choose **Sign in with: Browser sign-in (SSO, beta)**. Save it.
+2. Drag the **Fusion token** button from the dialog to your browser's bookmarks bar. If dragging does not work, click **Copy bookmark code**, make a new bookmark, and paste the code as its address.
+
+**Every time you need to sign in (about once an hour):**
+
+1. Click **Open my pod** and sign in the way you normally do.
+2. On the pod page, click the **Fusion token** bookmark.
+3. A tab opens and signs you in. It closes by itself, or you can close it.
+
+When the sign-in runs out, the status dot next to the connection turns orange and the app tells you to do the steps again.
+
+**How it works, in plain words.** The bookmark runs on your own, already signed-in Fusion page. It asks the pod for a short-lived sign-in token, the same way Fusion's own pages do, and passes it to this app. The app stores the token encrypted and uses it to talk to BI Publisher. Your password and your company login details are never seen by this app.
+
+**This is a beta feature.** It has not been tested on a real SSO pod yet. Things that may differ on your pod:
+
+- BI Publisher has to accept this token. If you see "unauthorized", ask your Fusion admin whether BI Publisher accepts bearer tokens on its SOAP service.
+- A pod can block bookmarks on its pages. If clicking the bookmark does nothing, open the browser console on the pod page (F12, then Console), paste the bookmark code and press Enter. Or use the **paste the token instead** box in the dialog.
+- The token lasts as long as your pod decides.
+
+If you would rather have your Fusion admin register an app once, there is also **OAuth 2.0**. See [docs/OAUTH-ADMIN-REQUEST.md](docs/OAUTH-ADMIN-REQUEST.md) for what to ask, and run `install/optional-oauth.sql` the same way as step 3. This route is untested too.
 
 ## Try it without Fusion
 

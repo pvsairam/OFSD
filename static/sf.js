@@ -127,6 +127,7 @@
       if (action === 'conn_list') return { ok: true, redirectUri: 'https://example.com/ords/r/ws/fusion-sql/oauth-callback', user: 'demo.user', connections: conns };
       if (action === 'conn_save') { var c = p.conn ? conns.filter(function (x) { return x.id === p.conn; })[0] : null; if (!c) { c = { id: Date.now() }; conns.push(c); } ['name', 'podUrl', 'authType', 'username', 'folderPath', 'sessionSetup', 'clientId', 'authzUrl', 'tokenUrl', 'scope'].forEach(function (k) { if (k in p) c[k] = p[k]; }); c.signedIn = c.authType === 'OAUTH'; c.hasPassword = !!p.password; jset('sf.demo.conns', conns); return { ok: true, id: c.id }; }
       if (action === 'conn_delete') { jset('sf.demo.conns', conns.filter(function (x) { return x.id !== p.conn; })); return { ok: true }; }
+      if (action === 'sso_save') { var sc = conns.filter(function (x) { return x.id === p.conn; })[0]; if (sc) { sc.signedIn = true; sc.expiresIn = p.expiresIn || 3000; sc.username = p.principal || 'demo.user'; jset('sf.demo.conns', conns); } return { ok: true }; }
       if (action === 'oauth_url') return { ok: true, url: '#demo-oauth' };
       if (action === 'oauth_finish') return { ok: true, username: 'demo.user' };
       if (action === 'helper_install') return { ok: true, path: '/~demo/FusionSQL/FusionSQL_Report.xdo' };
@@ -142,6 +143,7 @@
       if (action === 'snip_delete') { jset('sf.demo.snip', jget('sf.demo.snip', []).filter(function (x) { return x.id !== p.conn; })); return { ok: true }; }
       if (action === 'run') {
         var t = String(sql).trim().replace(/;+\s*$/, ''), m;
+        var rc = conns.filter(function (x) { return x.id === p.conn; })[0]; if (rc && rc.authType === 'SSO' && !rc.signedIn) return { ok: false, code: 'sso-required', error: 'Your Fusion sign-in is missing or has expired. Sign in again.' };
         if (/\berror\b/i.test(t)) return { ok: false, error: 'ORA-00942: table or view does not exist (demo error)' };
         if (/all_tables|all_views/i.test(t)) { var like = (t.match(/like upper\('%(.*?)%'\)/i) || [])[1] || ''; var all = DEMO_TABLES.filter(function (n) { return n.indexOf(like.toUpperCase()) > -1; }); return { ok: true, ms: 41, csv: csvOf(['TABLE_NAME'], all.slice(p.from, p.to + 1).map(function (n) { return [n]; })) }; }
         if (/all_tab_columns/i.test(t)) { var tn = (t.match(/table_name\s*=\s*'(\w+)'/i) || [])[1]; var cs = DEMO_COLS[tn] || [['ID', 'NUMBER'], ['NAME', 'VARCHAR2'], ['CREATION_DATE', 'DATE']]; return { ok: true, ms: 33, csv: csvOf(['COLUMN_NAME', 'DATA_TYPE'], cs.map(function (c) { return [c[0], c[1]]; })) }; }
@@ -507,7 +509,7 @@
   }
   function exec(sql, from, to) {
     var t0 = performance.now();
-    function code(r, msg) { return (r && r.code) || (/helper is not installed|needs an update/i.test(msg || '') ? 'helper-missing' : undefined); }
+    function code(r, msg) { return (r && r.code) || (/helper is not installed|needs an update/i.test(msg || '') ? 'helper-missing' : /sign-in is missing or has expired/i.test(msg || '') ? 'sso-required' : undefined); }
     return api('run', { conn: S.conn.id, from: from, to: to }, sql).then(function (r) {
       if (!r || !r.ok) { var msg = ((r && r.error) || 'Unknown error') + (/Steps:/.test((r && r.error) || '') ? '' : traceText(r && r.trace)); return { ok: false, code: code(r, msg), error: msg, trace: r && r.trace, ms: Math.round(performance.now() - t0) }; }
       var rows = parseCSV(r.csv || '', r.delim), cols = rows.shift() || [], more = false;
@@ -541,6 +543,7 @@
         try { sql = await askBinds(stmts[i]); } catch (c) { break; }
         var res = await exec(sql, 0, S.pageSize);
         if (!res.ok && res.code === 'helper-missing' && await offerHelper() === 'retry') res = await exec(sql, 0, S.pageSize);
+        if (!res.ok && res.code === 'sso-required') { res.error = 'Your Fusion sign-in has run out. Sign in again, then run the query again.'; offerSso(); }
         S.lastRun = { sql: sql, conn: S.conn, from: 0 };
         histAdd(sql, res);
         var head = '[' + fmtTime(new Date()) + '] ' + sql.split('\n')[0].slice(0, 100) + (sql.length > 100 ? ' …' : '');
@@ -854,20 +857,25 @@
 
   /* ------------------------------------------------------------ connections */
   function loadConns() { return api('conn_list').then(function (r) { if (r.ok) { S.conns = r.connections || []; S.redirectUri = r.redirectUri; S.user = r.user; var id = +LS.getItem('sf.conn'); S.conn = S.conns.filter(function (c) { return c.id === id; })[0] || S.conns[0] || null; loadColsCache(); } updateChip(); }); }
-  function updateChip() { $('#sf-chipname').textContent = S.conn ? S.conn.name : 'No connection'; $('#sf-dot').className = 'sf-dot' + (S.conn ? ' on' : ''); $('#sf-uname').textContent = S.user && S.user !== 'you' ? S.user : ''; }
+  function updateChip() { $('#sf-chipname').textContent = S.conn ? S.conn.name : 'No connection'; $('#sf-dot').className = 'sf-dot' + (S.conn ? (S.conn.authType === 'SSO' && !S.conn.signedIn ? ' warn' : ' on') : ''); $('#sf-uname').textContent = S.user && S.user !== 'you' ? S.user : ''; }
   function selectConn(id) { S.conn = S.conns.filter(function (c) { return c.id === +id; })[0] || null; if (S.conn) LS.setItem('sf.conn', S.conn.id); loadColsCache(); updateChip(); setStatus(); if (S.navTab === 'nav') { fillConnSelect(); loadTables(); } }
   function openConnections(editId) {
     var cur = editId === -1 ? {} : (S.conns.filter(function (c) { return c.id === editId; })[0] || S.conn || {});
     var f = function (id, label, v, ph, type, cls) { return '<div class="' + (cls || '') + '"><label>' + label + '</label><div class="sf-field"><input id="c-' + id + '" type="' + (type || 'text') + '" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '" autocomplete="off"></div></div>'; };
     var h = '<h2>' + (cur.id ? 'Connection' : 'Add connection') + '</h2><div class="bd">' +
       f('name', 'Connection name', cur.name, 'My Fusion pod') + f('pod', 'Fusion pod URL (https, no slash at the end)', cur.podUrl, 'https://abcd.fa.us2.oraclecloud.com') +
-      '<div><label>Sign in with</label><div class="sf-field"><select id="c-auth"><option value="BASIC">Username and password</option><option value="OAUTH">OAuth 2.0 (experimental)</option></select>' + I.caret + '</div></div><div></div>' +
-      f('user', 'Fusion username', cur.username, 'you@company.com') + '<div class="c-basic">' + f('pw', 'Password' + (cur.hasPassword ? ' (saved, leave blank to keep)' : ''), '', '', 'password') + '</div><div class="c-oauth"></div>' +
+      '<div><label>Sign in with</label><div class="sf-field"><select id="c-auth"><option value="BASIC">Username and password</option><option value="SSO">Browser sign-in (SSO, beta)</option><option value="OAUTH">OAuth 2.0 (your admin registers an app)</option></select>' + I.caret + '</div></div><div></div>' +
+      f('user', 'Fusion username', cur.username, 'you@company.com', 'text', 'c-userf') + '<div class="c-basic">' + f('pw', 'Password' + (cur.hasPassword ? ' (saved, leave blank to keep)' : ''), '', '', 'password') + '</div><div class="c-oauth"></div>' +
       '<div class="c-oauth full">' + f('idd', 'Identity domain URL (your Fusion admin gives you this)', String(cur.authzUrl || '').replace(/\/oauth2\/v1\/authorize.*$/, ''), 'https://idcs-xxxx.identity.oraclecloud.com') + '</div>' +
       '<div class="c-oauth">' + f('cid', 'Client ID', cur.clientId, '') + '</div><div class="c-oauth">' + f('csec', 'Client secret (leave blank to keep)', '', '', 'password') + '</div>' +
       '<div class="c-oauth">' + f('az', 'Authorize URL', cur.authzUrl, 'https://idcs-xxxx.identity.oraclecloud.com/oauth2/v1/authorize') + '</div><div class="c-oauth">' + f('tk', 'Token URL', cur.tokenUrl, 'https://idcs-xxxx.identity.oraclecloud.com/oauth2/v1/token') + '</div>' +
       '<div class="c-oauth full">' + f('sc', 'Scope', cur.scope, 'urn:opc:resource:fa:instanceid=XXXXurn:opc:resource:consumer::all offline_access') + '</div>' +
       '<div class="c-oauth full hint">Register this <b>Redirect URI</b> in your Fusion identity domain confidential app: <code>' + esc(S.redirectUri || '(set in SF_CONFIG)') + '</code></div>' +
+      '<div class="c-sso full sso-box">' +
+      '<div class="sso-s"><b>1</b><div>Open your pod in a new tab and sign in the way you normally do (SSO, MFA, anything). <button class="sf-btn sm" id="c-sso-open" type="button">Open my pod</button></div></div>' +
+      '<div class="sso-s"><b>2</b><div>On that pod page, click the <b>Fusion token</b> bookmark. First time only: drag this button to your bookmarks bar. <a class="sf-btn sm sso-bm" id="c-sso-bm" href="#" title="Drag me to your bookmarks bar">Fusion token</a> <button class="sf-btn sm" id="c-sso-copy" type="button">Copy bookmark code</button></div></div>' +
+      '<div class="sso-s"><b>3</b><div>A tab opens here and signs you in. <span class="sso-state" id="c-sso-state"></span></div></div>' +
+      '<details class="sso-more"><summary>The bookmark does not work? Paste the token instead</summary><div class="sf-field" style="height:auto;padding:6px 10px"><textarea id="c-sso-tok" rows="3" spellcheck="false" placeholder="Paste the code the bookmark copied. It starts with sf1:"></textarea></div><button class="sf-btn sm" id="c-sso-use" type="button" style="margin-top:8px">Use this token</button></details></div>' +
       '<details class="full c-adv"' + ((cur.folderPath || cur.sessionSetup) ? ' open' : '') + '><summary>Advanced (most people can skip this)</summary>' +
       '<label>Folder for the two helper files. Leave empty to use /~YOUR_USERNAME/FusionSQL. Fill it in only if you cannot write there.</label><div class="sf-field"><input id="c-fp" value="' + esc(cur.folderPath || '') + '" placeholder="/~YOUR_USERNAME/FusionSQL  or  /Custom/FusionSQL"></div>' +
       '<label style="margin-top:10px;display:block">Session setup. Runs before every query, for example a multi-org context. Only MO_GLOBAL and FND_GLOBAL calls with plain text or number values are accepted. End each with a semicolon. Press Install helper again after you change it.</label><div class="sf-field"><textarea id="c-ss" rows="3" spellcheck="false" placeholder="MO_GLOBAL.INIT(\'your security context name\');">' + esc(cur.sessionSetup || '') + '</textarea></div></details>' +
@@ -875,7 +883,7 @@
       '<div class="ft"><button class="sf-btn sm" id="c-del">Delete</button><span class="sf-sp"></span><button class="sf-btn" id="c-helper" title="Create the two helper files in your BI Publisher folder">Install helper</button><button class="sf-btn" id="c-test">Test</button><button class="sf-btn c-oauth" id="c-sign">Sign in with Fusion</button><button class="sf-btn" id="c-save">Save</button><button class="sf-btn pri" id="c-go">Save &amp; Connect</button></div>';
     var bg = modal(h, function (bg) {
       var id = cur.id || null; $('#c-auth').value = cur.authType || 'BASIC'; if (!id) $('#c-del').style.display = 'none';
-      function vis() { var o = $('#c-auth').value === 'OAUTH'; $$('.c-basic', bg).forEach(function (x) { x.style.display = o ? 'none' : ''; }); $$('.c-oauth', bg).forEach(function (x) { x.style.display = o ? '' : 'none'; }); }
+      function vis() { var v = $('#c-auth').value; $$('.c-basic', bg).forEach(function (x) { x.style.display = v === 'BASIC' ? '' : 'none'; }); $$('.c-oauth', bg).forEach(function (x) { x.style.display = v === 'OAUTH' ? '' : 'none'; }); $$('.c-sso', bg).forEach(function (x) { x.style.display = v === 'SSO' ? '' : 'none'; }); $$('.c-userf', bg).forEach(function (x) { x.style.display = v === 'SSO' ? 'none' : ''; }); }
       vis(); $('#c-auth').onchange = vis;
       function say(t, bad) { var m = $('#c-msg'); m.style.whiteSpace = 'pre-wrap'; m.style.color = bad ? 'var(--sf-err)' : 'var(--sf-ok)'; m.textContent = t; }
       function fail(e) { if (e && e.message) say(e.message, true); else if (typeof e === 'string' && e) say(e, true); }
@@ -887,8 +895,92 @@
       $('#c-go').onclick = function () { save().then(function () { selectConn(id); bg.remove(); toast('Connected to ' + S.conn.name); }).catch(fail); };
       $('#c-del').onclick = function () { if (id && confirm('Delete this connection?')) api('conn_delete', { conn: id }).then(function () { bg.remove(); return loadConns(); }).then(function () { selectConn(S.conn && S.conn.id); }).catch(fail); };
       $('#c-test').onclick = function () { say('Testing. This runs a tiny query on your Fusion pod.'); save().then(function () { var keep = S.conn; S.conn = S.conns.filter(function (c) { return c.id === id; })[0]; return exec("select 'SUCCESS' as CONNECTION_STATUS, user as DB_USER, sysdate as SERVER_DATE from dual", 0, 1).then(function (r) { S.conn = keep; var m = $('#c-msg'); m.style.whiteSpace = 'pre-wrap'; m.style.color = r.ok ? 'var(--sf-ok)' : 'var(--sf-err)'; m.textContent = (r.ok ? '\u2714 Connected in ' + r.ms + ' ms. Fusion user ' + ((r.rows[0] && r.rows[0][1]) || 'ok') + '\n' + traceText(r.trace) : (r.code === 'helper-missing' ? '\u2716 The helper is not installed on this pod yet, or it needs an update. Click Install helper.' : '\u2716 ' + r.error)); }); }).catch(fail); };
+      /* browser sign-in (SSO): the bookmark reads a short-lived token on the pod page, a tab opens here and saves it */
+      var bm = $('#c-sso-bm'); bm.setAttribute('href', ssoBookmarklet()); bm.onclick = function (e) { e.preventDefault(); toast('Drag this button to your bookmarks bar. Do not click it here.'); };
+      function ssoState() { var c = S.conns.filter(function (x) { return x.id === id; })[0], el = $('#c-sso-state'); if (!el) return; if (!c || !c.signedIn) { el.textContent = 'Not signed in yet.'; el.className = 'sso-state'; } else { el.textContent = '\u2714 Signed in as ' + (c.username || 'your Fusion user') + '. Good for about ' + Math.max(1, Math.round((c.expiresIn || 0) / 60)) + ' minutes.'; el.className = 'sso-state ok'; } }
+      ssoState();
+      var poll = setInterval(function () { if (!document.body.contains(bg)) return clearInterval(poll); if (id && $('#c-auth').value === 'SSO') refreshConns().then(ssoState); }, 4000);
+      $('#c-sso-open').onclick = function () { save().then(function () { window.open(String(payload().podUrl).replace(/\/+$/, '') + '/', '_blank'); say('Sign in on the pod tab. Then click the Fusion token bookmark there.'); }).catch(fail); };
+      $('#c-sso-copy').onclick = function () { copyText(ssoBookmarklet()); toast('Bookmark code copied. Make a new bookmark and paste it as the address (URL).'); };
+      $('#c-sso-use').onclick = function () { save().then(function () { return ssoUseCode($('#c-sso-tok').value, id); }).then(function () { say('Signed in.'); return refreshConns(); }).then(ssoState).catch(fail); };
       $('#c-sign').onclick = function () { save().then(function () { persist(); return api('oauth_url', { conn: id }); }).then(function (r) { if (!r.ok) return say(r.error, true); if (DEMO) return say('Demo mode: would redirect to Fusion sign-in'); LS.setItem('sf.conn', id); location.href = r.url; }).catch(fail); };
     });
+  }
+
+  /* ------------------------------------------------------------ browser sign-in (SSO) */
+  /* The bookmark runs on the user's own signed-in Fusion page. There it may call the pod's own two endpoints (anticsrf, then tokenrelay)
+     and gets a short-lived token. It copies the token as a code and opens this app with the code in the address after the # sign,
+     which browsers never send to a server. */
+  function ssoBookmarklet() {
+    var app = location.origin + location.pathname;
+    var js = "(async function(){try{var o=location.origin,H={credentials:'include',headers:{Accept:'application/json'}};" +
+      "var a=await fetch(o+'/fscmRestApi/anticsrf',H),at=await a.text(),x='';try{var j=JSON.parse(at);x=j.xsrftoken||j.token||j.value||'';}catch(e){x=at.trim();}" +
+      "if(!x)x=a.headers.get('X-XSRF-TOKEN')||'';" +
+      "var r=await fetch(o+'/fscmRestApi/tokenrelay',{credentials:'include',headers:{Accept:'application/json','X-XSRF-TOKEN':x}});" +
+      "var tj=await r.json(),g=function(k){for(var n in tj){if(n.toLowerCase()===k)return tj[n];}},t=g('accesstoken');" +
+      "if(!t)throw new Error('The pod sent no token. Are you signed in on this page?');" +
+      "var d=btoa(unescape(encodeURIComponent(JSON.stringify({o:o,p:g('principal')||'',e:g('expiresin')||0,t:t})))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');" +
+      "try{await navigator.clipboard.writeText('sf1:'+d);}catch(e){}" +
+      "var w=window.open('" + app.replace(/'/g, '') + "#sso='+d,'_blank');if(!w)alert('The sign-in code is copied. Go back to Fusion SQL Developer and paste it.');" +
+      "}catch(e){alert('Fusion token failed: '+e.message);}})();";
+    return 'javascript:' + js;
+  }
+  function b64uDecode(t) { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return decodeURIComponent(escape(atob(t))); }
+  function jwtClaims(t) { try { return JSON.parse(b64uDecode(String(t).split('.')[1])); } catch (e) { return {}; } }
+  function refreshConns() {
+    return api('conn_list').then(function (r) {
+      if (!r.ok) return;
+      var keep = S.conn && S.conn.id; S.conns = r.connections || [];
+      S.conn = S.conns.filter(function (c) { return c.id === keep; })[0] || S.conns[0] || null; updateChip();
+    });
+  }
+  /* d = {o: pod address, p: user name, e: seconds it lasts, t: the token}; saves it on the matching browser sign-in connection */
+  function ssoSaveToken(d, preferId) {
+    var o = String(d.o || '').replace(/\/+$/, '').toLowerCase();
+    var list = S.conns.filter(function (c) { return c.authType === 'SSO' && String(c.podUrl).replace(/\/+$/, '').toLowerCase() === o; });
+    var c = list.filter(function (x) { return x.id === preferId; })[0] || list.filter(function (x) { return S.conn && x.id === S.conn.id; })[0] || list[0];
+    if (!c) return Promise.reject(new Error('There is no Browser sign-in connection for ' + d.o + ' yet. Add one first, then try again.'));
+    var cl = jwtClaims(d.t), exp = +d.e || (cl.exp ? cl.exp - Math.floor(Date.now() / 1000) : 0);
+    return api('sso_save', { conn: c.id, principal: d.p || cl.prn || cl.sub || '', expiresIn: exp > 0 ? exp : 3000, origin: d.o }, d.t).then(function (r) { if (!r.ok) throw new Error(r.error || 'Could not save the token'); return c; });
+  }
+  /* accepts the sf1: code from the bookmark, or a bare token */
+  function ssoUseCode(text, preferId) {
+    text = String(text || '').trim(); if (!text) return Promise.reject(new Error('Paste the code first.'));
+    var d;
+    try {
+      if (/^sf1:/.test(text)) d = JSON.parse(b64uDecode(text.slice(4)));
+      else if (/^[\w-]+\.[\w-]+\.[\w-]*$/.test(text)) { var c0 = S.conns.filter(function (x) { return x.id === preferId; })[0]; d = { o: c0 ? c0.podUrl : '', p: '', e: 0, t: text }; }
+      else throw 0;
+    } catch (e) { return Promise.reject(new Error('That is not a sign-in code. It should start with sf1: or be a token with two dots in it.')); }
+    return ssoSaveToken(d, preferId);
+  }
+  function finishSSOFromHash() {
+    var m = /^#sso=([A-Za-z0-9_-]+)/.exec(location.hash); if (!m) return false;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+    toast('Signing you in to Fusion...');
+    var d; try { d = JSON.parse(b64uDecode(m[1])); } catch (e) { ssoFail('The sign-in code could not be read. Click the bookmark again.'); return true; }
+    ssoSaveToken(d).then(function (c) {
+      toast('Signed in to Fusion');
+      return refreshConns().then(function () { selectConn(c.id); if (window.opener) setTimeout(function () { try { window.close(); } catch (e) { } }, 1500); });
+    }).catch(function (e) { ssoFail(e.message); });
+    return true;
+  }
+  function ssoFail(msg) {
+    modal('<h2>Fusion sign-in failed</h2><div class="bd"><div class="full sf-err">' + esc(msg) + '</div></div><div class="ft"><button class="sf-btn pri" onclick="this.closest(\'.sf-modal-bg\').remove()">Close</button></div>');
+  }
+  /* shown when a query finds that the short browser sign-in has run out */
+  function offerSso() {
+    var c = S.conn; if (!c) return;
+    var bg = modal('<h2>Sign in to Fusion again</h2><div class="bd"><div class="full">Your browser sign-in for <b>' + esc(c.name) + '</b> has run out. These sign-ins are short on purpose.</div>' +
+      '<div class="full hint">1. Click Open my pod and sign in if it asks.<br>2. On the pod page, click the <b>Fusion token</b> bookmark.<br>3. This box closes by itself when you are signed in. Then run your query again.</div></div>' +
+      '<div class="ft"><button class="sf-btn" id="s-no">Close</button><button class="sf-btn" id="s-set">Set up the bookmark</button><button class="sf-btn pri" id="s-open">Open my pod</button></div>');
+    $('#s-no').onclick = function () { bg.remove(); };
+    $('#s-set').onclick = function () { bg.remove(); openConnections(c.id); };
+    $('#s-open').onclick = function () { window.open(String(c.podUrl).replace(/\/+$/, '') + '/', '_blank'); };
+    var poll = setInterval(function () {
+      if (!document.body.contains(bg)) return clearInterval(poll);
+      refreshConns().then(function () { var n = S.conns.filter(function (x) { return x.id === c.id; })[0]; if (n && n.signedIn) { clearInterval(poll); bg.remove(); toast('Signed in to Fusion. Run your query again.'); } });
+    }, 3000);
   }
 
   function finishOAuthFromHash() {
@@ -976,7 +1068,8 @@
     renderNav('nav');
     loadIndex().then(function () { if (S.navTab === 'nav') loadTables(); });
     initEditor().then(function () { ED.layout(); ED.focus(); });
-    loadConns().then(function () { renderNav('nav'); finishOAuthFromHash(); if (!S.conn && location.hash.indexOf('#oauth=') !== 0) setTimeout(function () { openConnections(); }, 400); setStatus('Ready'); });
+    loadConns().then(function () { renderNav('nav'); finishOAuthFromHash(); var sso = finishSSOFromHash(); if (!S.conn && !sso && location.hash.indexOf('#oauth=') !== 0) setTimeout(function () { openConnections(); }, 400); setStatus('Ready'); });
+    setInterval(function () { if (S.conn && S.conn.authType === 'SSO') refreshConns(); }, 60000);
     window.SF = { state: S, applyBinds: applyBinds, guessBindType: guessBindType, idx: idxSearch, getIdx: function () { return IDX; }, run: run, formatSQL: formatSQL, splitStatements: splitStatements, parseCSV: parseCSV, demo: DEMO };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
